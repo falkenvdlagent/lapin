@@ -2619,14 +2619,16 @@ public static partial class IfcExport
                     if (op.Class != IfcClass.OpeningElement)
                     {
                         // A void that is an element of its own (a platform in the terrain): its host's body already shows it, so it has no
-                        // producer of its own; it is written without a body, with its intent, where its host is.
-                        if (!written.ContainsKey(oid) && s.Catalog.Geometry(op.Class) == null && IsElementClass(op))
+                        // body of its own (no producer, or one that gives it only its outline to be picked by, issue #306); it is written
+                        // without a body, with its intent and its quantities (a platform's cut and fill), where its host is.
+                        if (!written.ContainsKey(oid) && IsElementClass(op) && (s.Catalog.Geometry(op.Class) == null || s.Geometry(oid) is not { Parts.Count: > 0 }))
                         {
                             var k = KindOf(op);
                             var r = Product(k, Gid(op.Id), op.Name, k.ObjectType, Place(place, 0), Null, op.Id);
                             written[oid] = r;
                             Contain(contained.First(c => c.Value.Contains(entity)).Key, r);
                             Properties(op, k, r, null, [("LapinHost", e.Id)]);
+                            Quantities(op, r, false);
                             Elements++;
                         }
                         pendingVoids.Add((rel, e.Id, oid));
@@ -3359,9 +3361,12 @@ public static partial class IfcExport
                             f.Add("IFCCARTESIANPOINT", L(new[] { R(p.At.X), R(p.At.Y), R(p.At.Z - at.Z0) })),
                             f.Add("IFCDIRECTION", L(new[] { R(dir.X), R(dir.Y), R(dir.Z) })),
                             f.Add("IFCDIRECTION", L(new[] { R(refDir.X), R(refDir.Y), R(refDir.Z) }))));
-                        var port = f.Add("IFCDISTRIBUTIONPORT", Gid(id, "port/" + p.Key), Null, S(p.Key), Null, Null, place, Null,
+                        var portGid = p.GlobalId is { } pg && GlobalId.IsValid(pg) ? S(pg) : Gid(id, "port/" + p.Key);
+                        var port = f.Add("IFCDISTRIBUTIONPORT", portGid, Null, S(p.Key), Null, Null, place, Null,
                             E(p.Flow is "SOURCE" or "SINK" or "SOURCEANDSINK" ? p.Flow : "NOTDEFINED"), E(p.Kind.Length > 0 ? p.Kind : "NOTDEFINED"), E(p.SystemType.Length > 0 ? p.SystemType : "NOTDEFINED"));
                         portRef[(id, p.Key)] = port;
+                        // A file's port kept (decision 3333): the connections other elements carry to it find it.
+                        if (p.GlobalId is { } kept && GlobalId.IsValid(kept)) Carry.Port(kept, port);
                         ports.Add(port);
                     }
                 if (ports.Count > 0) f.Add("IFCRELNESTS", Gid(id, "ports"), Null, Null, Null, entity, L(ports));

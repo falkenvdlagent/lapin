@@ -826,6 +826,90 @@ END-ISO-10303-21;
 `;
 }
 
+/**
+ * Ductwork as FreeCAD exports it (in-app idea #301): round and rectangular IfcDuctSegments swept along their placements, a
+ * fitting between two of them, their ports nested and connected, a supply air IfcDistributionSystem, and a transition whose ends
+ * differ (it stays a reference): what Convert to MEP runs reads.
+ */
+function ifcDuctwork() {
+  const lines = [];
+  let n = 100;
+  const add = (text) => { lines.push(`#${n}=${text};`); return `#${n++}`; };
+  const gid = (key, i) => `0Guide${key}${String(i).padStart(16 - key.length, '0')}`;
+  const f = (v) => v.toFixed(4);
+  const pt = (p) => add(`IFCCARTESIANPOINT((${p.map(f).join(',')}))`);
+  const dir = (d) => add(`IFCDIRECTION((${d.map(f).join(',')}))`);
+  const contained = [];
+  const byName = {};
+  const element = (cls, name, predefined, place, item, rep, tag) => {
+    const shape = add(`IFCPRODUCTDEFINITIONSHAPE($,$,(${add(`IFCSHAPEREPRESENTATION(#3,'Body','${rep}',(${item}))`)}))`);
+    const e = add(`${cls}('${gid('Duct', contained.length + 1)}',$,'${name}',$,$,${place},${shape},${tag ? `'${tag}'` : '$'},.${predefined}.)`);
+    contained.push(e);
+    byName[name] = e;
+    return e;
+  };
+  const swept = (profile, a, b, axis, ref) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const place = add(`IFCLOCALPLACEMENT($,${add(`IFCAXIS2PLACEMENT3D(${pt(a)},${dir(axis)},${dir(ref)})`)})`);
+    return [place, add(`IFCEXTRUDEDAREASOLID(${profile},#2,#23,${f(len)})`)];
+  };
+  const at2d = () => add(`IFCAXIS2PLACEMENT2D(${add('IFCCARTESIANPOINT((0.,0.))')},$)`);
+  const round = (name, a, b, axis, ref, d, tag) => { const [place, solid] = swept(add(`IFCCIRCLEPROFILEDEF(.AREA.,$,${at2d()},${f(d / 2)})`), a, b, axis, ref); element('IFCDUCTSEGMENT', name, 'RIGIDSEGMENT', place, solid, 'SweptSolid', tag); };
+  const rect = (name, a, b, axis, ref, w, h, tag) => { const [place, solid] = swept(add(`IFCRECTANGLEPROFILEDEF(.AREA.,$,${at2d()},${f(w)},${f(h)})`), a, b, axis, ref); element('IFCDUCTSEGMENT', name, 'RIGIDSEGMENT', place, solid, 'SweptSolid', tag); };
+  const hexa = (cls, name, predefined, c) => {
+    const list = add(`IFCCARTESIANPOINTLIST3D((${c.map((p) => `(${p.map(f).join(',')})`).join(',')}),$)`);
+    const set = add(`IFCTRIANGULATEDFACESET(${list},$,.T.,((1,3,2),(1,4,3),(5,6,7),(5,7,8),(1,2,6),(1,6,5),(2,3,7),(2,7,6),(3,4,8),(3,8,7),(4,1,5),(4,5,8)),$)`);
+    element(cls, name, predefined, add('IFCLOCALPLACEMENT($,#2)'), set, 'Tessellation');
+  };
+  // The supply main along x at 2.6 m, a box fitting at its end, a 250×150 branch on along y after it, a riser up from the main's start.
+  round('SA main', [1, 1, 2.6], [5, 1, 2.6], [1, 0, 0], [0, 1, 0], 0.2, 'D-101');
+  hexa('IFCDUCTFITTING', 'SA tee', 'JUNCTION', [[5, 0.85, 2.45], [5.3, 0.85, 2.45], [5.3, 1.15, 2.45], [5, 1.15, 2.45], [5, 0.85, 2.75], [5.3, 0.85, 2.75], [5.3, 1.15, 2.75], [5, 1.15, 2.75]]);
+  rect('SA branch', [5.15, 1.15, 2.6], [5.15, 5, 2.6], [0, 1, 0], [1, 0, 0], 0.25, 0.15, 'D-102');
+  round('SA riser', [1, 1, 0.3], [1, 1, 2.5], [0, 0, 1], [1, 0, 0], 0.2, 'D-100');
+  hexa('IFCDUCTSEGMENT', 'Transition', 'RIGIDSEGMENT', [[6, 3, 2.5], [6.4, 3, 2.5], [6.4, 3, 2.7], [6, 3, 2.7], [6.05, 4, 2.5], [6.35, 4, 2.5], [6.35, 4, 2.7], [6.05, 4, 2.7]]);
+  let p = 0;
+  const port = (el, name, flow) => {
+    const id = add(`IFCDISTRIBUTIONPORT('${gid('Port', ++p)}',$,'${name}',$,$,$,$,.${flow}.,.DUCT.,.VENTILATION.)`);
+    add(`IFCRELNESTS('${gid('Nest', p)}',$,$,$,${byName[el]},(${id}))`);
+    return id;
+  };
+  const mainOut = port('SA main', 'out', 'SOURCE'); port('SA main', 'in', 'SINK');
+  const teeA = port('SA tee', 'a', 'SINK'); const teeB = port('SA tee', 'b', 'SOURCE');
+  const branchIn = port('SA branch', 'in', 'SINK');
+  add(`IFCRELCONNECTSPORTS('${gid('Conn', 1)}',$,$,$,${mainOut},${teeA},$)`);
+  add(`IFCRELCONNECTSPORTS('${gid('Conn', 2)}',$,$,$,${teeB},${branchIn},$)`);
+  const system = add(`IFCDISTRIBUTIONSYSTEM('${gid('Syst', 1)}',$,'Supply air AHU-1',$,$,$,.VENTILATION.)`);
+  add(`IFCRELASSIGNSTOGROUP('${gid('Asgn', 1)}',$,$,$,(${['SA main', 'SA tee', 'SA branch', 'SA riser'].map((x) => byName[x]).join(',')}),$,${system})`);
+  add(`IFCRELCONTAINEDINSPATIALSTRUCTURE('${gid('Cont', 1)}',$,$,$,(${contained.join(',')}),#14)`);
+  return `ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [DesignTransferView]'),'2;1');
+FILE_NAME('ductwork.ifc','2026-12-12T12:00:00',(''),(''),'IfcOpenShell','FreeCAD','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCCARTESIANPOINT((0.,0.,0.));
+#2=IFCAXIS2PLACEMENT3D(#1,$,$);
+#3=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#2,$);
+#6=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#7=IFCUNITASSIGNMENT((#6));
+#8=IFCPROJECT('0GuideProj000000000301',$,'Ductwork',$,$,$,$,(#3),#7);
+#9=IFCLOCALPLACEMENT($,#2);
+#10=IFCSITE('0GuideSite000000000301',$,'Site',$,$,#9,$,$,.ELEMENT.,$,$,$,$,$);
+#11=IFCLOCALPLACEMENT(#9,#2);
+#12=IFCBUILDING('0GuideBldg000000000301',$,'Building',$,$,#11,$,$,.ELEMENT.,$,$,$);
+#13=IFCLOCALPLACEMENT(#11,#2);
+#14=IFCBUILDINGSTOREY('0GuideStry000000000301',$,'Ground',$,$,#13,$,$,.ELEMENT.,0.);
+#15=IFCRELAGGREGATES('0GuideAgg1000000000301',$,$,$,#8,(#10));
+#16=IFCRELAGGREGATES('0GuideAgg2000000000301',$,$,$,#10,(#12));
+#17=IFCRELAGGREGATES('0GuideAgg3000000000301',$,$,$,#12,(#14));
+#23=IFCDIRECTION((0.,0.,1.));
+${lines.join('\n')}
+ENDSEC;
+END-ISO-10303-21;
+`;
+}
+
 const IFC_2D = `ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('ViewDefinition [ReferenceView_V1.2]'),'2;1');
@@ -7919,6 +8003,44 @@ export const scenes = [
     },
   },
   {
+    // Convert to MEP runs (in-app idea #301, decisions 3330–3335): ductwork an IFC file brought as references, read and made runs.
+    id: 'mep-convert-runs',
+    touches: ['mep'],
+    async run(t) {
+      await t.fresh();
+      const { tmpdir } = await import('node:os');
+      const { join } = await import('node:path');
+      const { writeFileSync } = await import('node:fs');
+      const file = join(tmpdir(), 'lapin-guide-ductwork.ifc');
+      writeFileSync(file, ifcDuctwork());
+      await t.call('project.importIfc', { path: file });
+      await t.wait(800);
+      const before = (await t.nodes()).filter((n) => n.type === 'IfcDuctSegment');
+      t.expect(before.length === 4 && before.every((n) => !n.props.points), 'the four duct segments come in as references');
+      await t.ui({ view: '3d', keyPlan: false, selected: [], selection: null });
+      await t.button('MEP', { exact: true });
+      await t.tool('mep.convertRuns');
+      const dialog = t.page.locator('[data-testid=mep-convert-runs]');
+      await dialog.waitFor({ timeout: 20_000 });
+      await t.until(async () => (await dialog.locator('[data-testid=convert-count]').textContent()) === '3', 'three segments convert, the transition is to review');
+      t.expect(await dialog.locator('tr[data-status=review]').count() === 1, 'the transition is listed to review');
+      t.expect(await dialog.getByText('tapered: its ends are of two sizes (a transition)').count() === 1, 'and says why');
+      await t.shot('mep-convert-runs', { of: '[data-testid=mep-convert-runs]', pad: 0 });
+      // The centrelines over the references: the dialog set aside for the picture (it stays open, so they stay drawn).
+      await t.page.evaluate(() => { for (const el of document.querySelectorAll('.dialog-backdrop')) el.style.visibility = 'hidden'; });
+      await t.fit();
+      await t.wait(800);
+      t.expect(await t.page.locator('[data-testid=view3d][data-convert-lines]').count() > 0, 'the centrelines are drawn in the 3D view');
+      await t.shot('mep-convert-runs-3d', { of: '[data-testid=view3d]', pad: 0 });
+      await t.page.evaluate(() => { for (const el of document.querySelectorAll('.dialog-backdrop')) el.style.visibility = ''; });
+      await dialog.locator('[data-testid=convert-runs-apply]').click();
+      await t.until(async () => (await t.nodes()).filter((n) => n.type === 'IfcDuctSegment' && n.props.points).length === 3, 'three runs made');
+      const main = (await t.nodes()).find((n) => n.name === 'SA main');
+      t.expect(main?.props.mark === 'D-101' && main?.props.systemId, 'the main keeps its tag and is in its file\'s system');
+      await t.ui({ dialog: null });
+    },
+  },
+  {
     id: 'mep',
     async run(t) {
       await t.fresh();
@@ -7975,7 +8097,17 @@ export const scenes = [
       // Mounting boxes first (forum topic 451, decisions 3255–3257): two boxes on the front wall joined by a level conduit, a socket
       // and a switch fitted into the first; Properties lists them, an equipment plan draws them in front of their box.
       const b1 = await t.cmd('mep.placeDevice', { kind: 'box3', storeyId: storey, x: 1.5, y: 0.4, host: 'wall' });
-      const b2 = await t.cmd('mep.placeDevice', { kind: 'box3', storeyId: storey, x: 3, y: 0.4, host: 'wall' });
+      // The second with the Mounting box button (decision 3268): the Device tool set to a box, one click by the wall.
+      await t.tool('mep.mountingBox');
+      const boxTool = await t.page.evaluate(async () => ({ tool: (await import('/src/app/store.ts')).useUi.getState().tool, role: (await import('/src/modules/mep/devices.tsx')).useDevicePrefs.getState().role }));
+      t.expect(boxTool.tool === 'mep.device' && /^(kind:box|type:)/.test(boxTool.role), `Mounting box starts Device set to a box (${boxTool.tool}, ${boxTool.role})`);
+      const before = new Set((await t.nodes()).map((n) => n.id));
+      { const [px, py] = await t.planPoint(3, 0.4); await t.page.mouse.move(px, py, { steps: 3 }); await t.page.mouse.click(px, py); }
+      let b2 = null;
+      for (let i = 0; i < 30 && !b2; i++) { await t.wait(100); b2 = (await t.nodes()).find((n) => !before.has(n.id) && n.type === 'IfcJunctionBox'); }
+      await t.keys('Escape');
+      t.expect(!!b2, 'the click places a mounting box');
+      b2 = { id: b2.id, host: b2.props.host ?? null };
       t.expect(!!b1.host && !!b2.host, 'both boxes sit on the wall');
       await t.cmd('mep.drawRun', { systemId: b1.systemId, points: [[1.5, 0.4], [3, 0.4]], direct: true, start: { nodeId: b1.id }, end: { nodeId: b2.id } });
       await t.cmd('mep.fitDevice', { frameId: b1.id, kind: 'socket' });
@@ -7998,6 +8130,7 @@ export const scenes = [
       await select(t, home.id);
       await t.wait(800);
       t.expect(await t.page.locator('[data-mep-electrical=circuit]').count() === 1, 'the home run shows its circuit');
+      t.expect(await t.page.locator('[data-mep-electrical=cable]').count() === 1, 'the home run shows its cable against its current (decision 3270)');
       await t.shot('mep-circuit-properties', { of: 'aside.props', pad: 0, maxHeight: 640 });
       await t.ui({ selection: null, selected: [] });
       await t.ui({ keyPlan: true });
@@ -9691,6 +9824,51 @@ export const scenes = [
       await t.page.locator('[data-testid=parcel-setbacks]').scrollIntoViewIfNeeded();
       await t.shot('site-setbacks-inspector', { of: '[data-testid=parcel-setbacks]', pad: 6 });
       await t.ui({ keyPlan: true, selection: null, selected: [] });
+    },
+  },
+  {
+    // In-app idea #306: a click on a platform selects the platform, not the terrain under it (in plan and in 3D; Tab goes on to the
+    // terrain), and its properties show its own cut, fill and net against the ground, the terrain's numbers for it.
+    id: 'site-platform-pick',
+    touches: ['civil', 'core'],
+    async run(t) {
+      await t.fresh();
+      const s = await t.storey();
+      // Ground rising 0.2 m a metre (0 → 2 m under the platform), a 10 × 10 m platform at +1.00 with 1:2 slopes.
+      const rows = [];
+      for (let x = -20; x <= 30; x += 5) for (let y = -20; y <= 30; y += 5) rows.push(`${x} ${y} ${100 + 0.2 * x}`);
+      const terrain = (await t.cmd('civil.addTerrain', { text: rows.join('\n'), datum: 100, storeyId: s, interval: 0.5, majorEvery: 2, name: 'Survey' })).id;
+      const pad = (await t.cmd('civil.addPlatform', { terrainId: terrain, x1: 0, y1: 0, x2: 10, y2: 10, elevation: 1.0, name: 'Pad' })).id;
+      await t.cmd('civil.updatePlatform', { id: pad, cutSlope: 2, fillSlope: 2 });
+      const selection = () => t.page.evaluate(async () => (await import('/src/app/store.ts')).useUi.getState().selection);
+      // In plan: a click inside the platform's outline takes the platform.
+      await t.ui({ storeyId: s, selection: null, selected: [] });
+      await t.wait(1200);
+      await t.fit();
+      await t.wait(600);
+      const [px, py] = await t.planPoint(3, 6);
+      await t.page.mouse.click(px, py);
+      await t.wait(800);
+      t.expect(await selection() === pad, `a click inside the platform in plan selects it (${await selection()})`);
+      // In 3D: the same, the platform's outline drawn while selected.
+      await t.ui({ selection: null, selected: [] });
+      await open3d(t);
+      await t.page.evaluate(async () => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.orbitTo({ azimuth: 0.7, pitch: -0.55, distance: 38, target: { x: 5, y: 5, z: 1 } }, false));
+      await t.wait(1500);
+      const at = await t.page.evaluate(async () => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.screenOf?.({ x: 4, y: 6, z: 1 }) ?? null);
+      t.expect(at, 'the platform is in the 3D view');
+      await t.page.mouse.move(at.x, at.y, { steps: 3 });
+      await t.page.mouse.click(at.x, at.y);
+      await t.wait(1200);
+      t.expect(await selection() === pad, `a click on the platform in 3D selects it, not the terrain (${await selection()})`);
+      await t.page.mouse.move(5, 5);
+      await t.wait(600);
+      await t.shot('site-platform-3d', { of: 'canvas', pad: 0 });
+      // Its properties: the elevation, the slopes, and its own cut, fill and net (≈ 50.926 m³ each, net 0).
+      t.expect(await t.page.locator('[data-testid=platform-cut]').count() === 1, 'the platform shows its cut and fill');
+      await t.page.locator('[data-testid=platform-net]').scrollIntoViewIfNeeded();
+      await t.shot('site-platform-earthwork', { of: 'aside.props', pad: 0, maxHeight: 520 });
+      await t.ui({ selection: null, selected: [] });
     },
   },
   {
