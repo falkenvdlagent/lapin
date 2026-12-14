@@ -1131,6 +1131,28 @@ public sealed class DesignRun
                 onBeams.Add(shown);
                 continue;
             }
+            var forces = list.Select(x => Run.MemberForces(x.Member)).ToList();
+            // The slab hands the column below its load less what the column above already brings, both compressions: the piece that
+            // goes down from the node counts +, the one that goes up − (one column below alone gives −N at its top end).
+            var sign = list.Select(x => p.Nodes[n].Z >= (x.End == 0 ? sp.Frames[x.Member].J : sp.Frames[x.Member].I).At.Z ? 1 : -1).ToList();
+            var j = at[n];
+            // A region that misses this column's strip is told of here, where the check reaches the column: a top-up set drawn round
+            // one interior column says nothing about the edge columns the check leaves out.
+            foreach (var missed in laid.Missed)
+            {
+                var said = $"A top rebar set's region does not cover the column's strip (the column plus 3d either side, 6.4.4(1)), so its bars are not counted at column {shown}: {missed}.";
+                if (!notes.Contains(said)) notes.Add(said);
+            }
+            var (requiredX, requiredY) = (layers[2][j], layers[3][j]);
+            // Provided steel replaces the design's need in a direction only where a set reaches the column (6.4.4(1) takes the steel
+            // that is there); the other direction keeps the top bars the design needs, at least As,min.
+            var (asx, asy) = (laid.X ?? requiredX, laid.Y ?? requiredY);
+            // The bottom bars at the column, for 9.4.1(3) and the internal tie of 9.10.2.3: as laid by the bottom sets (B1, B2), or
+            // the bottom bars the flexural design needs where no set reaches the column.
+            var under = ProvidedSlabSteel.BottomAt(setsOnSlab, outline, centre, cw, cd, d, rebarCover);
+            var (barsX, barsY) = BarsThrough(under, cw, cd, c.Bar);
+            var (tieXHere, tieYHere) = (under.X ?? layers[0][j], under.Y ?? layers[1][j]);
+            if (Math.Min(tieXHere, tieYHere) < Math.Min(tieX, tieY)) (tieX, tieY, tieAt) = (tieXHere, tieYHere, shown);
             // 6.4.2(1), Figure 6.20: at an interior column the basic control perimeter at 2d (u1 = u0 + 4πd) stays inside the slab's
             // outline. Where an edge of the slab cuts it, only the part inside the slab counts: a column at one edge keeps the three
             // sides of its face and two quarter arcs of radius 2d, u1* = c2 + 2c1 + 2πd, at two edges (a corner column) two sides and
@@ -1167,28 +1189,6 @@ public sealed class DesignRun
                 var (face, control) = position == "corner" ? ConcreteDesign.CornerPerimeters(c1Here, c2Here, d) : ConcreteDesign.EdgePerimeters(c1Here, c2Here, d);
                 (u0Here, u1Here) = (face, control);
             }
-            var forces = list.Select(x => Run.MemberForces(x.Member)).ToList();
-            // The slab hands the column below its load less what the column above already brings, both compressions: the piece that
-            // goes down from the node counts +, the one that goes up − (one column below alone gives −N at its top end).
-            var sign = list.Select(x => p.Nodes[n].Z >= (x.End == 0 ? sp.Frames[x.Member].J : sp.Frames[x.Member].I).At.Z ? 1 : -1).ToList();
-            var j = at[n];
-            // A region that misses this column's strip is told of here, where the check reaches the column: a top-up set drawn round
-            // one interior column says nothing about the edge columns the check leaves out.
-            foreach (var missed in laid.Missed)
-            {
-                var said = $"A top rebar set's region does not cover the column's strip (the column plus 3d either side, 6.4.4(1)), so its bars are not counted at column {shown}: {missed}.";
-                if (!notes.Contains(said)) notes.Add(said);
-            }
-            var (requiredX, requiredY) = (layers[2][j], layers[3][j]);
-            // Provided steel replaces the design's need in a direction only where a set reaches the column (6.4.4(1) takes the steel
-            // that is there); the other direction keeps the top bars the design needs, at least As,min.
-            var (asx, asy) = (laid.X ?? requiredX, laid.Y ?? requiredY);
-            // The bottom bars at the column, for 9.4.1(3) and the internal tie of 9.10.2.3: as laid by the bottom sets (B1, B2), or
-            // the bottom bars the flexural design needs where no set reaches the column.
-            var under = ProvidedSlabSteel.BottomAt(setsOnSlab, outline, centre, cw, cd, d, rebarCover);
-            var (barsX, barsY) = BarsThrough(under, cw, cd, c.Bar);
-            var (tieXHere, tieYHere) = (under.X ?? layers[0][j], under.Y ?? layers[1][j]);
-            if (Math.Min(tieXHere, tieYHere) < Math.Min(tieX, tieY)) (tieX, tieY, tieAt) = (tieXHere, tieYHere, shown);
             var (simplified, because) = Transfer(n, columnAt, columnNodes, halfSize, unbraced);
             var u1 = u1full;
             var (worstUtil, worstSet, worstVEd, worstBeta, worstMEd, worstSigmaCp) = (-1.0, -1, 0.0, Beta, 0.0, 0.0);
@@ -1204,12 +1204,9 @@ public sealed class DesignRun
                     vEd += -sign[i] * (list[i].End == 0 ? sections[0] : sections[^1]).N;
                 }
                 if (vEd <= 0) continue;
-                // β at an edge or a corner column is Figure 6.21N's 1.4 or 1.5, whatever the unbalanced moment: the general
-                // expressions of 6.4.3(4)-(5) for those positions (β = u1/u1* + k1 (u1/W1) e_par, and u1/u1*) are not worked out
-                // here, and the note says so where 6.4.3(3)'s conditions for the simplified values do not hold.
-                var beta = position == "corner" ? 1.5 : position == "edge" ? 1.4 : Beta;
+                var beta = Beta;
                 var moment = 0.0;
-                if (position == "interior" && !simplified)
+                if (!simplified)
                 {
                     // The unbalanced moment the slab hands the column in this combination: each of the column's pieces where it meets
                     // the slab carries the same transfer with opposite signs (a section's forces are read on its positive face, the part
@@ -1244,6 +1241,10 @@ public sealed class DesignRun
                         moment = beta2 >= beta3 ? m2 : m3;
                     }
                 }
+                // β at an edge or a corner column is Figure 6.21N's 1.4 or 1.5 whatever the unbalanced moment: 6.4.3(4)-(5)'s general
+                // expressions for those positions (β = u1/u1* + k1 (u1/W1) e_par, and u1/u1*) are not worked out here, and the note
+                // says so where 6.4.3(3)'s conditions for the simplified values do not hold. The moment above is then not read.
+                if (position != "interior") beta = position == "corner" ? 1.5 : 1.4;
                 // 6.4.4(1): σcp = (σcy + σcz)/2, the slab's in-plane stress at the column's node, not the clause's full-bay mean (equal for a
                 // uniform field; its trace is the same in any plan axes). The shell's
                 // Nx, Ny are tension positive in kN/m, so compression reads negative and σcp comes out in MPa, compression positive.
