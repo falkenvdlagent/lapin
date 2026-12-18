@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { areaOf, areaOfCells, giveOps, joinOps, labelLines, layoutLabel, nameOps, nextRoomId, roomLabels, roomsGesture, targetMet, unnamedAreas, useOf, useOfRoom } from './rooms';
+import { areaOf, areaOfCells, giveOps, joinOps, labelLines, layoutLabel, nameOps, nextRoomId, roomLabels, roomsGesture, targetMet, unnamedAreas, kindForUse, roomUse } from './rooms';
 import type { ShellCell, ShellKnife, ShellRoom, ShellSegment, ShellStorey } from './read';
 
 const seg = (id: string, a: [number, number], b: [number, number]): ShellSegment =>
@@ -67,11 +67,11 @@ describe('rooms first (decision 3847): a line splits, a click names, a drag join
   });
 
   it('keeps the programme\'s words: functions, a stair, an outdoor space', () => {
-    expect(useOf('stair')).toEqual({ kind: 'stair', function: null });
-    expect(useOf('outdoor')).toEqual({ kind: 'outdoor', function: 'terrace' });
-    expect(useOf('Bath')).toEqual({ kind: 'room', function: 'Bath' });
-    expect(useOfRoom(PROGRAMME[0]!)).toBe('Living');
-    expect(useOfRoom({ kind: 'stair', function: null })).toBe('stair');
+    expect(kindForUse('stair')).toEqual({ kind: 'stair', function: null });
+    expect(kindForUse('outdoor')).toEqual({ kind: 'outdoor', function: 'terrace' });
+    expect(kindForUse('Bath')).toEqual({ kind: 'room', function: 'Bath' });
+    expect(roomUse(PROGRAMME[0]!)).toBe('Living');
+    expect(roomUse({ kind: 'stair', function: null })).toBe('stair');
     expect(nextRoomId([{ id: 'room' }], 'room')).toBe('room1');
     expect(nextRoomId([], 'Bad word!')).toBe('badword');
   });

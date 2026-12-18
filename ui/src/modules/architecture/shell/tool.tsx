@@ -32,7 +32,7 @@ import { ROLE_STYLE } from '../spaceLayout/read';
 import { ROLE_LABELS } from '../spaceLayout/LayoutPanel';
 import { diagonalDrop, diagonalGrip, partAt, partEnds, pushOp, recordDraft, redoDraft, ROLE_MENU, roleMenuCurrent, roleMenuOp, sideParts, splitAt, undoDraft, WALL_KINDS, type DiagonalGrip, type DraftHistory, type RoleMenuItem, type WallKind } from './edit';
 import { bandsLine, changed, FUNCTIONS, inheritance, knifeAt, knifeDimension, roomColour, knifeDrop, knifeFromStroke, pushTo, SHELL_CLASS, shellGroupShell, shellOf, STACK, stepOf, type ShellKnife, type ShellRead, type ShellSegment, type ShellSpec, type StackStep } from './read';
-import { areaOf, areaOfCells, giveOps, joinOps, labelLines, layoutLabel, nameOps, OUTDOOR_USE, roomLabels, roomsGesture, STAIR_USE, targetMet, unnamedAreas, useOfRoom } from './rooms';
+import { areaOf, areaOfCells, giveOps, joinOps, labelLines, layoutLabel, nameOps, OUTDOOR_USE, roomLabels, roomsGesture, STAIR_USE, targetMet, unnamedAreas, roomUse } from './rooms';
 import { checksCount, COMPASS, NEED_RELATIONS, needLine, needRows, needSentence, otherChecks, shownCheck, type NeedRelation } from './checks';
 
 const SCOPE = 'Shell';
@@ -754,7 +754,7 @@ function NamePicker() {
   const [name, setName] = useState('');
   const [target, setTarget] = useState('');
   useEffect(() => {
-    setUse(room ? useOfRoom(room) : 'Bedroom');
+    setUse(room ? roomUse(room) : 'Bedroom');
     setName(room?.name ?? '');
     setTarget(room?.target != null ? String(room.target) : '');
     // Opened on another area: its room's fields.
