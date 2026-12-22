@@ -280,9 +280,10 @@ public static class Combinations
                 o.Add(Make(full, kind, factors));
             }
         }
-        // A ULS lead: a zoned variable case pattern-loaded (EN 1992-1-1 5.1.3), each arrangement its loaded zones at fl and the others
-        // off, the whole-case load always on; the fully loaded one keeps the key uls/<id> (as before zones), the others name their
-        // zones (uls/<id>:L+C). A case without zones is one combination as before.
+        // A lead: a zoned variable case pattern-loaded (EN 1992-1-1 5.1.3), each arrangement its loaded zones at fl and the others
+        // off, the whole-case load always on. The ULS lead keeps the fully loaded one under its key uls/<id> (as before zones) and
+        // the others name their zones (uls/<id>:L+C). The quasi-permanent lead (prefix slsq/) passes keepFull false: the all-zones
+        // slsq combination already exists, so the fully loaded arrangement is skipped. A case without zones is one combination as before.
         void Lead(string prefix, string kind, LoadCase lead, HashSet<LoadCase> others, Func<LoadCase, double> gp, double fl, Func<LoadCase, double> fo, bool keepFull = true)
         {
             var zones = report.Zones(lead);
