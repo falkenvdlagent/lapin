@@ -51,7 +51,7 @@ public sealed record StirrupZone(double From, double To, double AswS);
 
 /// <summary>
 /// One piece of a split bar for its whole-bar deflection: its member (its length and section), its place along the bar (m from the bar's
-/// start), its quasi-permanent combinations (the same order in every piece) and its reinforcement, the bottom and top As (m²) of <see cref="Required"/>.
+/// start), its quasi-permanent combinations (the same order in every piece) and the bar's reinforcement, the bottom and top As (m²) of <see cref="Required"/>.
 /// </summary>
 public sealed record BarPiece(ConcreteMember Member, double Offset, IReadOnlyList<ForceSet> Quasi, double[] Need);
 
@@ -236,7 +236,7 @@ public static class ConcreteMembers
         if (split)
             return new Check("concrete.deflectionCalc", "Deflection (by calculation)", $"{N} 7.4.3, 7.4.1", 0,
                 [new("L", physicalLength, "m"), new("piece", m.L, "m"), new("limit", limit * 1000, "mm")],
-                $"Quasi-permanent combination (slsq); the source beam ({Checks.F(physicalLength, "0.###")} m) is split into pieces, so its deflection is worked out over the whole bar, not from this piece.", false)
+                $"Quasi-permanent combination (slsq); the source beam ({Checks.F(physicalLength, "0.###")} m) is split into pieces, so its deflection is worked out over the whole bar where its joints carry the line, otherwise it is not verified.", false)
                 { Combination = quasi[0].Key, CombinationName = quasi[0].Name };
         if (weak is { } wkMy)
         {
@@ -317,7 +317,7 @@ public static class ConcreteMembers
 
     /// <summary>
     /// A split bar's calculated deflection (EN 1992-1-1 7.4.3, 7.4.1) integrated over the whole bar, not one piece: each piece's curvature at
-    /// its place along the bar from its own reinforcement, the pieces' quasi-permanent moments joined into one bar per combination. Two
+    /// its place along the bar from the bar's reinforcement (the most any piece needs on each face), the pieces' quasi-permanent moments joined into one bar per combination. Two
     /// supports give the deflection relative to the line through them, so an overhang beyond them counts: the span is checked against
     /// L/250 over the supports' distance, each overhang against 2a/250 over its length (a the overhang). One fixed root with the other end
     /// free is a cantilever. Any other number of supports, pieces that differ in section, or an unusable section leaves the row not verified.

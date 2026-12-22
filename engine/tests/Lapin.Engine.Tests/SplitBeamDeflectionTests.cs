@@ -77,10 +77,30 @@ public class SplitBeamDeflectionTests
     }
 
     /// <summary>
+    /// A uniform load: the split bar's deflection is within 1 % of the whole beam's. The solver's sampling (21 points a member) leaves
+    /// about 0.3 % here; a split bar that used its first piece's bars instead is about 3 % off, so this case fails if the shared steel breaks.
+    /// </summary>
+    [Fact]
+    public void A_uniformly_loaded_12_m_beam_split_at_joints_it_carries_is_within_one_percent_of_the_whole_beam()
+    {
+        var (whole, wholeBeam, _) = Beam(12, false, (0, Pin), (12, Pin));
+        var wholeW = Num(CalcOf(Q(whole, "check", new JsonObject { ["id"] = wholeBeam })["members"]!.AsArray().Select(m => m!.AsObject()).Single()), "w");
+        var (split, splitBeam, _) = Beam(12, false, (0, Pin), (4, AlongOnly), (8, AlongOnly), (12, Pin));
+        var calcs = Q(split, "check", new JsonObject { ["id"] = splitBeam })["members"]!.AsArray().Select(m => CalcOf(m!.AsObject())).ToList();
+        Assert.Equal(3, calcs.Count);
+        foreach (var c in calcs)
+        {
+            Assert.True((bool)c["done"]!, c.ToJsonString());
+            Assert.True(Math.Abs(Num(c, "w") - wholeW) <= 0.01 * wholeW, $"w {Num(c, "w")} mm against the whole beam's {wholeW} mm");
+        }
+    }
+
+    /// <summary>
     /// The oracle: a 12 m simply supported beam with 12 kN at midspan, whole and split into three pieces at two joints. Those joints are
     /// supports that hold the beam only along its axis, so the vertical line runs through them (a placed support of two members,
     /// <c>JointCarries</c>), and the bar's deflection over its two pins must be the whole beam's to 1e-6 m. The point load is what makes it
-    /// exact: its moment is linear on each side of midspan, and the solver samples each member at its midpoint, so both read the same curvature.
+    /// exact: its moment is linear on each side of midspan, and the solver samples each member at 21 points (L/20 and its extremes), with the
+    /// load point among them in both runs, so both read the same curvature.
     /// </summary>
     [Fact]
     public void A_12_m_beam_split_at_joints_it_carries_has_the_deflection_of_the_whole_beam()
