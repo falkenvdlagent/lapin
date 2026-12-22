@@ -78,7 +78,7 @@ public class SplitBeamDeflectionTests
 
     /// <summary>
     /// A uniform load: the split bar's deflection is within 1 % of the whole beam's. The solver's sampling (21 points a member) leaves
-    /// about 0.3 % here; a split bar that used its first piece's bars instead is about 3 % off, so this case fails if the shared steel breaks.
+    /// about 0.3 % here; a split bar that used its first piece's bars instead is about 10 % off (56.5 mm against 51.4 mm), so this case fails if the shared steel breaks.
     /// </summary>
     [Fact]
     public void A_uniformly_loaded_12_m_beam_split_at_joints_it_carries_is_within_one_percent_of_the_whole_beam()
