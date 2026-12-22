@@ -283,46 +283,16 @@ public static class Combinations
         // A ULS lead: a zoned variable case pattern-loaded (EN 1992-1-1 5.1.3), each arrangement its loaded zones at fl and the others
         // off, the whole-case load always on; the fully loaded one keeps the key uls/<id> (as before zones), the others name their
         // zones (uls/<id>:L+C). A case without zones is one combination as before.
-        void Lead(string prefix, string kind, LoadCase lead, HashSet<LoadCase> others, Func<LoadCase, double> gp, double fl, Func<LoadCase, double> fo)
+        void Lead(string prefix, string kind, LoadCase lead, HashSet<LoadCase> others, Func<LoadCase, double> gp, double fl, Func<LoadCase, double> fo, bool keepFull = true)
         {
             var zones = report.Zones(lead);
             if (zones.Count == 0) { Add(prefix + lead.Id, kind, lead, [new Factor(lead, fl)], others, gp, fo); return; }
             var whole = report.WholeCase(lead) ? new[] { new Factor(Sub(lead, null), fl) } : Array.Empty<Factor>();
             foreach (var on in Arrangements(zones, lead.ZonePatterns))
             {
+                if (!keepFull && on.Count == zones.Count) continue;
                 var leadFactors = whole.Concat(zones.Select(z => new Factor(Sub(lead, z), on.Contains(z) ? fl : 0.0)));
                 Add(prefix + lead.Id + (on.Count == zones.Count ? "" : SubCases.Separator + string.Join("+", on)), kind, lead, leadFactors, others, gp, fo);
-            }
-        }
-        // The quasi-permanent combination (EN 1990 6.5.3, ψ2 on the variable actions): a zoned variable case is pattern-loaded as a lead
-        // is (its arrangements, each loaded zone at ψ2 and the others off, the whole-case load always on), so the envelope reads the
-        // worst arrangement instead of every zone at once. The fully loaded arrangement keeps the key slsq; the others name their zones
-        // (slsq/q:L+C). A case with no zones, or with ψ2 zero, is one factor set as before.
-        void QuasiPermanent(HashSet<LoadCase> others)
-        {
-            var chosen = q.Where(others.Contains).ToList();
-            var options = chosen.Select(c =>
-            {
-                var zones = ZonesOf(report, c);
-                if (zones.Count == 0 || Math.Abs(c.Psi.Psi2) < 1e-12) return new List<(LoadCase C, List<string>? On, IReadOnlyList<string> Zones)> { (c, null, zones) };
-                return Arrangements(zones, c.ZonePatterns).Select(on => (c, (List<string>?)on, (IReadOnlyList<string>)zones)).ToList();
-            }).ToList();
-            IEnumerable<List<(LoadCase C, List<string>? On, IReadOnlyList<string> Zones)>> picks = [[]];
-            foreach (var choice in options)
-                picks = picks.SelectMany(x => choice.Select(p => new List<(LoadCase C, List<string>? On, IReadOnlyList<string> Zones)>(x) { p })).ToList();
-            foreach (var pick in picks)
-            {
-                var factors = g.Select(c => new Factor(c, 1.0))
-                    .Concat(pick.SelectMany(p => p.On == null
-                        ? At(report, p.C, p.C.Psi.Psi2)
-                        : (report.WholeCase(p.C) ? new[] { new Factor(Sub(p.C, null), p.C.Psi.Psi2) } : Array.Empty<Factor>())
-                            .Concat(p.Zones.Select(z => new Factor(Sub(p.C, z), p.On!.Contains(z) ? p.C.Psi.Psi2 : 0.0)))))
-                    .ToList();
-                var suffix = string.Concat(q.Where(c => others.Contains(c) && multi.Contains(c) && Math.Abs(c.Psi.Psi2) > 1e-12).Select(c => "+" + c.Id));
-                var patterns = string.Concat(pick.Where(p => p.On != null && p.On.Count < p.Zones.Count).Select(p => "/" + p.C.Id + SubCases.Separator + string.Join("+", p.On!)));
-                var full = "slsq" + suffix + patterns;
-                if (o.Any(x => x.Key == full)) continue;
-                o.Add(Make(full, "sls-quasi", factors));
             }
         }
         // The set's own list (docs/plan-national-packs.md P4): each listed combination with every choice among the alternatives,
@@ -376,9 +346,16 @@ public static class Combinations
         foreach (var lead in q)
             foreach (var others in Choices(lead))
                 Add($"slsf/{lead.Id}", "sls-frequent", lead, At(report, lead, lead.Psi.Psi1), others, _ => 1, c => c.Psi.Psi2);
+        // The quasi-permanent combination (EN 1990 6.5.3, ψ2 on the variable actions): every variable case at ψ2 under the key slsq. A zoned
+        // one is then pattern-loaded in turn, as a ULS lead is (EN 1992-1-1 5.1.3): its arrangements at ψ2 with the others at ψ2 whole, named
+        // slsq/<id>:<zones> (its fully loaded arrangement is the key slsq). Two zoned cases are never both partial in one combination.
         if (g.Count > 0 || q.Count > 0)
             foreach (var others in Choices(null))
-                QuasiPermanent(others);
+                Add("slsq", "sls-quasi", null, [], others, _ => 1, c => c.Psi.Psi2);
+        foreach (var lead in q)
+            if (ZonesOf(report, lead).Count > 0 && Math.Abs(lead.Psi.Psi2) > 1e-12)
+                foreach (var others in Choices(lead))
+                    Lead("slsq/", "sls-quasi", lead, others, _ => 1, lead.Psi.Psi2, c => c.Psi.Psi2, keepFull: false);
         }
         o.RemoveAll(c => c.Factors.Count == 0);
         // Pattern loading said plainly: where a zoned case leads an ultimate combination, its arrangements; everywhere else
