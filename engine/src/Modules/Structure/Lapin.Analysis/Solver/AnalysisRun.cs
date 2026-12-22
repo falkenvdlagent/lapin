@@ -708,10 +708,7 @@ public sealed partial class AnalysisRun
             foreach (var n in Problem.Problem.Shells.SelectMany(sh => sh.Nodes)) _nodeDegree[n] = _nodeDegree.GetValueOrDefault(n) + 2;
         }
         _placedNodes ??= Problem.Model.PlacedSupports.Where(ps => ps.Node != null).Select(ps => ps.Node!.Id).ToHashSet();
-        _springs ??= Problem.Problem.Links.Where(l => l.Ground).GroupBy(l => l.Nodes[0]).ToDictionary(g => g.Key, g => Enumerable.Range(0, 3).Select(d => g.Any(l => Enumerable.Range(0, 6).Any(c => l.K[d * 6 + c] != 0))).ToArray());
-        bool Holds(int node) =>
-            (Problem.Problem.Held[node] is { } h && (Math.Abs(dir.X) > 1e-3 && h[0] || Math.Abs(dir.Y) > 1e-3 && h[1] || Math.Abs(dir.Z) > 1e-3 && h[2]))
-            || (_springs.TryGetValue(node, out var k3) && (Math.Abs(dir.X) > 1e-3 && k3[0] || Math.Abs(dir.Y) > 1e-3 && k3[1] || Math.Abs(dir.Z) > 1e-3 && k3[2]));
+        bool Holds(int node) => HoldsAlong(node, dir);
         bool Passes(int node) =>
             _placedNodes.Contains(Problem.Problem.NodeIds[node]) && _nodeDegree[node] == 2 && (lifted?.Contains(node) == true || !Holds(node));
         // Two pieces are one span only where they continue in line: a curved bar's chords meet at an angle, so only the pieces a support cut
@@ -723,6 +720,23 @@ public sealed partial class AnalysisRun
         while (hi + 1 < pieces.Count && InLine(pieces[hi], pieces[hi + 1]) && Passes(ms[pieces[hi]].J)) hi++;
         return (pieces[lo], pieces[hi], pieces.Skip(lo).Take(hi - lo + 1).Sum(j => ms[j].L), pieces.Skip(lo).Take(at - lo).Sum(j => ms[j].L));
     }
+    /// <summary>
+    /// Whether a node holds the bar along <paramref name="dir"/>: a held translation along it, or a ground spring with a stiffness along
+    /// it (the rule a span's pieces end on, <see cref="SpanAround"/>, and a whole bar's supports, <see cref="PiecesOf"/>).
+    /// </summary>
+    public bool HoldsAlong(int node, Vec3 dir)
+    {
+        _springs ??= Problem.Problem.Links.Where(l => l.Ground).GroupBy(l => l.Nodes[0]).ToDictionary(g => g.Key, g => Enumerable.Range(0, 3).Select(d => g.Any(l => Enumerable.Range(0, 6).Any(c => l.K[d * 6 + c] != 0))).ToArray());
+        return (Problem.Problem.Held[node] is { } h && (Math.Abs(dir.X) > 1e-3 && h[0] || Math.Abs(dir.Y) > 1e-3 && h[1] || Math.Abs(dir.Z) > 1e-3 && h[2]))
+            || (_springs.TryGetValue(node, out var k3) && (Math.Abs(dir.X) > 1e-3 && k3[0] || Math.Abs(dir.Y) > 1e-3 && k3[1] || Math.Abs(dir.Z) > 1e-3 && k3[2]));
+    }
+
+    /// <summary>The pieces of the bar piece k belongs to, in their order along the bar (k among them).</summary>
+    public List<int> PiecesOf(int k) => BarPieces()[Problem.Frames[k].Member];
+
+    /// <summary>How far along its bar piece k's i end is (m), as <see cref="PieceOffsets"/> gives it.</summary>
+    public double PieceOffset(int k) => PieceOffsets()[k];
+
     Dictionary<int, List<int>>? _barPieces;
     Dictionary<int, int>? _nodeDegree;
     HashSet<string>? _placedNodes;

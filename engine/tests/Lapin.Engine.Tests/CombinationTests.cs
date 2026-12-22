@@ -126,20 +126,22 @@ public class CombinationTests
         Assert.Equal(
         [
             $"uls/{q}", $"uls/{q}:L+R", $"uls/{q}:C", $"uls/{q}:L+C", $"uls/{q}:C+R",
-            "uls/permanent", $"slsc/{q}", $"slsf/{q}", "slsq",
+            "uls/permanent", $"slsc/{q}", $"slsf/{q}", "slsq", $"slsq/{q}:L+R", $"slsq/{q}:C", $"slsq/{q}:L+C", $"slsq/{q}:C+R",
         ], keys);
         Assert.Equal(new Dictionary<string, double> { ["G1"] = 1.35, ["G2"] = 1.35, ["Q-A:L"] = 1.5, ["Q-A:C"] = 1.5, ["Q-A:R"] = 1.5 }, Factors(c[$"uls/{q}"]));
         // An unloaded zone is left out, the permanent cases stay at γG,sup on every span (5.1.3's recommended choice).
         Assert.Equal(new Dictionary<string, double> { ["G1"] = 1.35, ["G2"] = 1.35, ["Q-A:C"] = 1.5 }, Factors(c[$"uls/{q}:C"]));
         Assert.Equal(new Dictionary<string, double> { ["G1"] = 1.35, ["G2"] = 1.35, ["Q-A:L"] = 1.5, ["Q-A:C"] = 1.5 }, Factors(c[$"uls/{q}:L+C"]));
 
-        // The serviceability combinations load every zone; the note says so, and counts the arrangements.
+        // The quasi-permanent combination loads every zone at ψ2 (the case's own key); each arrangement loads only its zones at ψ2.
         Assert.Equal(new Dictionary<string, double> { ["G1"] = 1, ["G2"] = 1, ["Q-A:L"] = 0.3, ["Q-A:C"] = 0.3, ["Q-A:R"] = 0.3 }, Factors(c["slsq"]));
         Assert.Equal("G1 + G2 + 0.3 Q-A:L + 0.3 Q-A:C + 0.3 Q-A:R", (string?)c["slsq"]["name"]);
-        var note = Assert.Single(notes, n => n.Contains("pattern-loaded"));
+        Assert.Equal(new Dictionary<string, double> { ["G1"] = 1, ["G2"] = 1, ["Q-A:C"] = 0.3 }, Factors(c[$"slsq/{q}:C"]));
+        var note = Assert.Single(notes, n => n.Contains("pattern-loaded over its zones") && n.Contains("where it leads"));
         Assert.Contains("EN 1992-1-1 5.1.3", note);
         Assert.Contains(": 5 combinations.", note);
         Assert.Contains("Elsewhere all its zones are loaded", note);
+        Assert.Single(notes, n => n.EndsWith("is pattern-loaded over its zones L, C, R in the quasi-permanent combination (ψ2): 4 arrangements beside the fully loaded one."));
     }
 
     [Fact]
@@ -153,6 +155,7 @@ public class CombinationTests
         [
             $"uls/{q}", $"uls/{q}:L", $"uls/{q}:C", $"uls/{q}:L+C", $"uls/{q}:R", $"uls/{q}:L+R", $"uls/{q}:C+R",
             "uls/permanent", $"slsc/{q}", $"slsf/{q}", "slsq",
+            $"slsq/{q}:L", $"slsq/{q}:C", $"slsq/{q}:L+C", $"slsq/{q}:R", $"slsq/{q}:L+R", $"slsq/{q}:C+R",
         ], keys);
         Assert.Equal(new Dictionary<string, double> { ["G1"] = 1.35, ["G2"] = 1.35, ["Q-A:L"] = 1.5 }, Factors(c[$"uls/{q}:L"]));
         Assert.Contains(notes, n => n.Contains("(every arrangement): 7 combinations."));

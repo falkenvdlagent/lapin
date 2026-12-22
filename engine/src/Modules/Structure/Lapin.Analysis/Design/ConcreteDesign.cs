@@ -631,6 +631,37 @@ public static class ConcreteDesign
     }
 
     /// <summary>
+    /// A bar's deflection profile (m, signed: negative below its chord) at <paramref name="n"/> + 1 points from its start, the curvature
+    /// integrated twice over the whole bar and a straight line added so that the deflection is nil at both supports s1 and s2 (EN 1992-1-1
+    /// 7.4.3: the deflection relative to the supports, not to the bar's own ends, so the overhangs beyond them count). With s1 = 0 and
+    /// s2 = l it is <see cref="DeflectionFromCurvature"/>'s span.
+    /// </summary>
+    public static double[] DeflectionBetweenSupports(Func<double, double> curvature, double l, double s1, double s2, int n = 400)
+    {
+        var h = l / n;
+        var k = new double[n + 1];
+        for (var i = 0; i <= n; i++) k[i] = curvature(i * h);
+        var slope = new double[n + 1];
+        var u = new double[n + 1];
+        for (var i = 1; i <= n; i++)
+        {
+            slope[i] = slope[i - 1] + h * (k[i - 1] + k[i]) / 2;
+            u[i] = u[i - 1] + h * (slope[i - 1] + slope[i]) / 2;
+        }
+        double At(double x)
+        {
+            var t = Math.Clamp(x / h, 0, n);
+            var i = Math.Min((int)Math.Floor(t), n - 1);
+            return u[i] + (u[i + 1] - u[i]) * (t - i);
+        }
+        var c1 = -(At(s2) - At(s1)) / (s2 - s1);
+        var c2 = -At(s1) - c1 * s1;
+        var w = new double[n + 1];
+        for (var i = 0; i <= n; i++) w[i] = u[i] + c1 * i * h + c2;
+        return w;
+    }
+
+    /// <summary>
     /// One section's crack-width result (EN 1992-1-1 7.3.4): lengths in m, stresses in kN/m². <see cref="Cracked"/> false means
     /// the quasi-permanent moment does not reach Mcr and no crack is computed (Wk 0, utilisation 0). <see cref="Utilisation"/> is
     /// wk over wmax. <see cref="Spacing"/> is the implied bar spacing b πφ²/(4 As), and <see cref="WideSpacing"/> marks spacing
