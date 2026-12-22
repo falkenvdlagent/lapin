@@ -66,6 +66,75 @@ public class SplitBeamDeflectionTests
         return (f, beam, f.Storey, z);
     }
 
+    /// <summary>
+    /// The 24 m example with a joint at midspan (two 12 m beams, so the solver has a node at 12 m): the supports at 6 m and 18 m, the
+    /// permanent 6 kN/m over the whole length, Q-A zoned L, C, R at 10 kN/m with ψ0 0.7, ψ1 0.5, ψ2 0.3, and one 15 kN point load in zone L
+    /// at the tip (x = 0) and one in zone C at midspan (x = 12).
+    /// </summary>
+    static (Fixture F, double Z) ElasticExample()
+    {
+        var f = LoadCaseTests.F();
+        f.Run("analysis.setOptions", new JsonObject { ["shells"] = "none" });
+        // HA-30 is C30/37 (Ecm 33 GPa): with C25/30 (31 GPa) every displacement reads 6 % high, so the plan's values are not reached.
+        var concrete = "Concrete C30/37";
+        var beamType = (string)f.Run("structure.createBeamType", new JsonObject
+        {
+            ["name"] = "B40x60", ["section"] = new JsonObject { ["kind"] = "rectangle", ["width"] = 0.4, ["depth"] = 0.6 }, ["material"] = concrete,
+        })!["id"]!;
+        foreach (var (x1, x2) in new[] { (0.0, 12.0), (12.0, 24.0) })
+            f.Run("structure.addBeam", new JsonObject { ["storeyId"] = f.Storey, ["x1"] = x1, ["y1"] = 0, ["x2"] = x2, ["y2"] = 0, ["typeId"] = beamType });
+        f.Run("analysis.defaultCases", []);
+        f.Run("material.setData", new JsonObject
+        {
+            ["id"] = f.Model.OfClass(Lapin.Model.IfcClass.Material).First(m => m.Name == concrete).Id,
+            ["params"] = new JsonArray(new JsonObject { ["pset"] = "Pset_MaterialCommon", ["name"] = "MassDensity", ["value"] = 0 }),
+        });
+        var z = (double)NodeSupportTests.NodeOf(f, 0, 0)["at"]![2]!;
+        foreach (var x in new[] { 6.0, 18.0 })
+            f.Run("analysis.placeSupport", new JsonObject { ["at"] = new JsonArray(x, 0, z), ["dofs"] = new JsonArray(Pin.Select(s => (JsonNode)s).ToArray()) });
+        f.Run("analysis.addLineLoad", new JsonObject
+        {
+            ["storeyId"] = f.Storey, ["a"] = new JsonArray(0, 0), ["b"] = new JsonArray(24, 0), ["z"] = z, ["value"] = 6, ["caseId"] = LoadCaseTests.IdOf(f, "G1"),
+        });
+        var qa = LoadCaseTests.IdOf(f, "Q-A");
+        f.Run("analysis.updateCase", new JsonObject
+        {
+            ["id"] = qa, ["zoneGroup"] = new JsonArray("L", "C", "R"), ["zonePatterns"] = "all", ["psi"] = new JsonObject { ["0"] = 0.7, ["1"] = 0.5, ["2"] = 0.3 },
+        });
+        foreach (var (zone, a, b) in new[] { ("L", 0.0, 6.0), ("C", 6.0, 18.0), ("R", 18.0, 24.0) })
+            f.Run("analysis.addLineLoad", new JsonObject
+            {
+                ["storeyId"] = f.Storey, ["a"] = new JsonArray(a, 0), ["b"] = new JsonArray(b, 0), ["z"] = z, ["value"] = 10, ["caseId"] = qa, ["zone"] = zone,
+            });
+        f.Run("analysis.addPointLoad", new JsonObject { ["storeyId"] = f.Storey, ["at"] = new JsonArray(0, 0), ["z"] = z, ["value"] = 15, ["caseId"] = qa, ["zone"] = "L" });
+        f.Run("analysis.addPointLoad", new JsonObject { ["storeyId"] = f.Storey, ["at"] = new JsonArray(12, 0), ["z"] = z, ["value"] = 15, ["caseId"] = qa, ["zone"] = "C" });
+        return (f, z);
+    }
+
+    /// <summary>The vertical displacement in mm of the node at <paramref name="x"/> under one combination.</summary>
+    static double NodeDz(Fixture f, string combination, double x)
+    {
+        var r = f.Session.Query("analysis.results", new JsonObject { ["combination"] = combination })!.AsObject();
+        var node = r["nodes"]!.AsArray().Select(n => n!.AsObject()).Single(n => Math.Abs((double)n["at"]![0]! - x) < 1e-6);
+        return (double)node["d"]![2]! * 1000;
+    }
+
+    /// <summary>
+    /// The plan's elastic values (LAPI-97's record: elastic frame displacements, not EN 1992-1-1 7.4.3 outputs): the tip is −21.14 mm and
+    /// the midspan −2.73 mm, each under its own quasi-permanent arrangement: the left cantilever loaded with its tip load (slsq/Q-A:L), and
+    /// the span loaded with its midspan load (slsq/Q-A:C). Each value is asserted within 0.1 mm of the plan's.
+    /// </summary>
+    [Fact]
+    public void The_plan_elastic_tip_and_midspan_come_from_their_own_quasi_permanent_arrangements()
+    {
+        var (f, _) = ElasticExample();
+        var qa = LoadCaseTests.IdOf(f, "Q-A");
+        var tip = NodeDz(f, $"slsq/{qa}:L", 0);
+        var mid = NodeDz(f, $"slsq/{qa}:C", 12);
+        Assert.True(Math.Abs(tip - -21.14) <= 0.1, $"tip {tip} mm against the plan's −21.14 mm");
+        Assert.True(Math.Abs(mid - -2.73) <= 0.1, $"midspan {mid} mm against the plan's −2.73 mm");
+    }
+
     [Fact]
     public void Cantilever_example_split_into_three_pieces_completes_its_deflection_over_the_whole_bar()
     {
