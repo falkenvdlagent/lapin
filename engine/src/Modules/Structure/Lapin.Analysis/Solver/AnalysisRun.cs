@@ -701,16 +701,10 @@ public sealed partial class AnalysisRun
         var ms = Problem.Members;
         var pieces = BarPieces()[Problem.Frames[k].Member];
         if (pieces.Count == 1) return (k, k, ms[k].L, 0);
-        if (_nodeDegree == null)
-        {
-            _nodeDegree = [];
-            foreach (var m in ms) foreach (var n in new[] { m.I, m.J }) _nodeDegree[n] = _nodeDegree.GetValueOrDefault(n) + 1;
-            foreach (var n in Problem.Problem.Shells.SelectMany(sh => sh.Nodes)) _nodeDegree[n] = _nodeDegree.GetValueOrDefault(n) + 2;
-        }
-        _placedNodes ??= Problem.Model.PlacedSupports.Where(ps => ps.Node != null).Select(ps => ps.Node!.Id).ToHashSet();
+        JointIndex();
         bool Holds(int node) => HoldsAlong(node, dir);
         bool Passes(int node) =>
-            _placedNodes.Contains(Problem.Problem.NodeIds[node]) && _nodeDegree[node] == 2 && (lifted?.Contains(node) == true || !Holds(node));
+            _placedNodes!.Contains(Problem.Problem.NodeIds[node]) && _nodeDegree![node] == 2 && (lifted?.Contains(node) == true || !Holds(node));
         // Two pieces are one span only where they continue in line: a curved bar's chords meet at an angle, so only the pieces a support cut
         // into one chord make that chord again.
         bool InLine(int a, int b) => ms[a].J == ms[b].I && Vec3.Dot(ms[a].Ex, ms[b].Ex) >= 1 - 1e-9;
@@ -720,6 +714,31 @@ public sealed partial class AnalysisRun
         while (hi + 1 < pieces.Count && InLine(pieces[hi], pieces[hi + 1]) && Passes(ms[pieces[hi]].J)) hi++;
         return (pieces[lo], pieces[hi], pieces.Skip(lo).Take(hi - lo + 1).Sum(j => ms[j].L), pieces.Skip(lo).Take(at - lo).Sum(j => ms[j].L));
     }
+    /// <summary>
+    /// Whether two consecutive pieces of one bar carry its line through their joint a and b meet at, along <paramref name="dir"/>: they
+    /// continue in line, and the joint is held along it or is a placed support of two members only, the rule <see cref="SpanAround"/>
+    /// ends a span on. A joint a column, wall, shell or crossing bar meets without a held translation is not carried.
+    /// </summary>
+    public bool JointCarries(int a, int b, Vec3 dir)
+    {
+        var ms = Problem.Members;
+        if (!(ms[a].J == ms[b].I && Vec3.Dot(ms[a].Ex, ms[b].Ex) >= 1 - 1e-9)) return false;
+        var node = ms[a].J;
+        if (HoldsAlong(node, dir)) return true;
+        JointIndex();
+        return _placedNodes!.Contains(Problem.Problem.NodeIds[node]) && _nodeDegree![node] == 2;
+    }
+
+    /// <summary>Each node's count of members and shells, and the placed supports' nodes (the joints <see cref="SpanAround"/> reads).</summary>
+    void JointIndex()
+    {
+        if (_nodeDegree != null) return;
+        _nodeDegree = [];
+        foreach (var m in Problem.Members) foreach (var n in new[] { m.I, m.J }) _nodeDegree[n] = _nodeDegree.GetValueOrDefault(n) + 1;
+        foreach (var n in Problem.Problem.Shells.SelectMany(sh => sh.Nodes)) _nodeDegree[n] = _nodeDegree.GetValueOrDefault(n) + 2;
+        _placedNodes = Problem.Model.PlacedSupports.Where(ps => ps.Node != null).Select(ps => ps.Node!.Id).ToHashSet();
+    }
+
     /// <summary>
     /// Whether a node holds the bar along <paramref name="dir"/>: a held translation along it, or a ground spring with a stiffness along
     /// it (the rule a span's pieces end on, <see cref="SpanAround"/>, and a whole bar's supports, <see cref="PiecesOf"/>).

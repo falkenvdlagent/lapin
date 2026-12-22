@@ -397,7 +397,8 @@ public static class Combinations
                 : $"„{c.Code}” is pattern-loaded over its zones {string.Join(", ", zones)} where it leads an ultimate combination ({how}): {count} combination{(count == 1 ? "" : "s")}. Elsewhere all its zones are loaded (accompanying, 6.10a, serviceability).");
             if (listed.Count == 0 && Math.Abs(c.Psi.Psi2) > 1e-12)
             {
-                var partial = o.Count(x => x.Kind == "sls-quasi" && x.Key.Contains("/" + c.Id + SubCases.Separator, StringComparison.Ordinal));
+                // The case's own partial arrangements: the combinations of the others' choices repeat them, so they are not counted.
+                var partial = Arrangements(zones, c.ZonePatterns).Count(on => on.Count < zones.Count);
                 notes.Add($"„{c.Code}” is pattern-loaded over its zones {string.Join(", ", zones)} in the quasi-permanent combination (ψ2): {partial} arrangement{(partial == 1 ? "" : "s")} beside the fully loaded one.");
             }
         }

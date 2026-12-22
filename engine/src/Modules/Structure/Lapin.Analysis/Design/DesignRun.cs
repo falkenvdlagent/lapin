@@ -374,7 +374,7 @@ public sealed class DesignRun
                     cm = cm with { ProvidedStirrups = pst, ProvidedBars = column ? pbars : null };
                     List<ForceSet> quasi = column ? [] : Run.MemberQuasiPermanentForces(k);
                     (checks, need) = ConcreteMembers.Check(cm, sets, quasi, DesignSettings.Exposure(project));
-                    if (quasi.Count > 0) splitPiece = new SplitPiece(Members.Count, k, cm, quasi, need, endI, endJ, Run.HoldsAlong(e.J, e.Ey));
+                    if (quasi.Count > 0 && Run.PiecesOf(k).Count > 1) splitPiece = new SplitPiece(Members.Count, k, cm, quasi, need, endI, endJ, Run.HoldsAlong(e.J, e.Ey));
                     if (ConcreteMembers.LeverArmRatio(cm, sets) is { } arm)
                         _bestPracticeMeasures.Add(new BestPracticeRuleSection.Measure("concrete.leverArm", src.SourceId, src.Name, arm.Ratio, arm.Set.Key, arm.Set.Name,
                             arm.AsMinGoverns ? AsMinGoverns : null));
@@ -451,7 +451,13 @@ public sealed class DesignRun
             var ordered = Run.PiecesOf(p.K);
             if (ordered.Count < 2 || ordered[0] != p.K || !ordered.All(byK.ContainsKey)) continue;
             var rows = ordered.Select(j => byK[j]).ToList();
-            var pieces = rows.Select(r => new BarPiece(r.Cm, Run.PieceOffset(r.K), r.Quasi, [r.Need.Bottom, r.Need.Top])).ToList();
+            // Each joint between two pieces must carry the bar's line (SpanAround's rule): a column, wall or crossing bar meeting it
+            // unheld, or a bend, leaves the bar not verified, as it was before pieces were integrated.
+            var dir = Run.Problem.Members[p.K].Ey;
+            if (Enumerable.Range(0, rows.Count - 1).Any(j => !Run.JointCarries(ordered[j], ordered[j + 1], dir))) continue;
+            // One bar has one steel: each piece carries the bar's governing bars, the most any piece needs on each face, as the whole bar does.
+            var steel = new[] { rows.Max(r => r.Need.Bottom), rows.Max(r => r.Need.Top) };
+            var pieces = rows.Select(r => new BarPiece(r.Cm, Run.PieceOffset(r.K), r.Quasi, steel)).ToList();
             var total = pieces[^1].Offset + pieces[^1].Member.L;
             var stations = new List<double>();
             if (rows[0].EndI != End.Free) stations.Add(0);

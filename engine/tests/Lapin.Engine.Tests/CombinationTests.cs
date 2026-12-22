@@ -137,6 +137,9 @@ public class CombinationTests
         Assert.Equal(new Dictionary<string, double> { ["G1"] = 1, ["G2"] = 1, ["Q-A:L"] = 0.3, ["Q-A:C"] = 0.3, ["Q-A:R"] = 0.3 }, Factors(c["slsq"]));
         Assert.Equal("G1 + G2 + 0.3 Q-A:L + 0.3 Q-A:C + 0.3 Q-A:R", (string?)c["slsq"]["name"]);
         Assert.Equal(new Dictionary<string, double> { ["G1"] = 1, ["G2"] = 1, ["Q-A:C"] = 0.3 }, Factors(c[$"slsq/{q}:C"]));
+        Assert.Equal(new Dictionary<string, double> { ["G1"] = 1, ["G2"] = 1, ["Q-A:L"] = 0.3, ["Q-A:R"] = 0.3 }, Factors(c[$"slsq/{q}:L+R"]));
+        Assert.Equal(new Dictionary<string, double> { ["G1"] = 1, ["G2"] = 1, ["Q-A:L"] = 0.3, ["Q-A:C"] = 0.3 }, Factors(c[$"slsq/{q}:L+C"]));
+        Assert.Equal(new Dictionary<string, double> { ["G1"] = 1, ["G2"] = 1, ["Q-A:C"] = 0.3, ["Q-A:R"] = 0.3 }, Factors(c[$"slsq/{q}:C+R"]));
         var note = Assert.Single(notes, n => n.Contains("pattern-loaded over its zones") && n.Contains("where it leads"));
         Assert.Contains("EN 1992-1-1 5.1.3", note);
         Assert.Contains(": 5 combinations.", note);
