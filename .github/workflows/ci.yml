@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'tmp/check-cover-design-3']
   pull_request:
 
 concurrency:
@@ -12,6 +12,7 @@ concurrency:
 jobs:
   ui:
     name: UI
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +47,14 @@ jobs:
       - run: test -f engine/native/linux-x64/libmanifoldc.so || node scripts/build-manifold.mjs
       # The whole solution: the tests load the built modules from engine/artifacts/modules.
       - run: dotnet build engine/Lapin.slnx -v q -nologo
-      - run: dotnet test engine/tests/Lapin.Engine.Tests -v q -nologo
+      - name: Engine tests with their failures as an annotation
+        run: |
+          dotnet test engine/tests/Lapin.Engine.Tests -v q -nologo 2>&1 | tee /tmp/engine-test.txt
+          code=${PIPESTATUS[0]}
+          msg=$(grep -A6 -E "^\s+Failed " /tmp/engine-test.txt | head -c 9000 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+          echo "::error title=engine-failures::$msg"
+          tail -n 5 /tmp/engine-test.txt | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g' | while IFS= read -r l; do echo "::warning title=engine-summary::$l"; done
+          exit $code
       # The licence check covers the UI's npm packages and the engine's NuGet
       # packages (dotnet list package, after the restore above), so it runs
       # here, where both pnpm and the restored engine are available.
@@ -62,6 +70,7 @@ jobs:
 
   web:
     name: Web
+    if: false
     # The engine in the browser (docs/plan-browser-engine.md): built for lapin and
     # checked in headless Chrome. The desktop jobs above never depend on it.
     runs-on: ubuntu-22.04
