@@ -30,6 +30,7 @@ jobs:
       - run: dotnet build engine/Lapin.slnx -v q -nologo
       # Temporary branch only: name each failed test as an annotation, since only annotations can be read from outside.
       - run: |
+          set +e  # the names below must still print when tests fail
           dotnet test engine/tests/Lapin.Engine.Tests -v q -nologo 2>&1 | tee test.log
           code=${PIPESTATUS[0]}
           names=$(grep -E '\[FAIL\]' test.log | sed -E 's/.*\]\s+//; s/ \[FAIL\]//' | paste -sd ' ' -)
