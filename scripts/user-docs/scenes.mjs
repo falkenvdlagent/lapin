@@ -22912,38 +22912,6 @@ export const scenes = [
     },
   },
   {
-    // Studio as a geometry editor (docs/plan-studio-editor.md): push/pull and a fillet in 3D, a pipe's steps, a rising handrail.
-    id: 'studio-editor',
-    async run(t) {
-      const { page } = t;
-      await t.fresh();
-      const storey = await t.storey();
-      const plan = 'plan:' + storey;
-      const rect = (x0, y0, x1, y1) => ({ type: 'polyline', pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], closed: true });
-      const draw = async (viewId, shape) => (await t.cmd('drafting.draw', { viewId, shape })).ids[0];
-      // A 3 × 2 m block, 1 m high, extruded from a rectangle on the plan.
-      const block = (await t.cmd('studio.extrude', { profileId: await draw(plan, rect(0, 0, 3, 2)), depth: 1 })).id;
-      const solid = async (id) => (await t.nodes()).find((n) => n.id === id);
-      const length = (m) => page.evaluate(async (m) => (await import('/src/engine/unitsStore.ts')).formatLength(m), m);
-      /** The 3D camera looking at a point from a side (azimuth: the way it looks; pitch below 0 looks down), the point at the view's middle. */
-      const look = async (target, azimuth, pitch, distance = 9) => {
-        await page.evaluate(async ([target, azimuth, pitch, distance]) => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.orbitTo({ target, azimuth, pitch, distance }, false), [target, azimuth, pitch, distance]);
-        await t.wait(700);
-      };
-      const middle = async () => { const b = await page.locator('[data-testid=view3d]').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
-      /** A face tool used where the camera looks: the face lights up under the mouse, a click asks for its value. */
-      const pickMiddle = async () => {
-        const [x, y] = await middle();
-        await page.mouse.move(x - 40, y - 30); await page.mouse.move(x, y, { steps: 6 });
-        await t.wait(900);
-        await page.mouse.click(x, y);
-        await t.wait(600);
-      };
-      await t.ui({ view: '3d', selection: null, selected: [] });
-      await page.waitForSelector('[data-testid=view3d] canvas', { timeout: 20_000 });
-      await t.wait(1500);
-
-  {
     // A steel member's holes from its Properties, and a dimension string dragged on its shop drawing's front view.
     id: 'shop-drawing-holes',
     touches: ['steel', 'drafting'],
@@ -22996,6 +22964,38 @@ export const scenes = [
       await t.shot('shop-drawing-dim-moved', { of: '[data-testid=drawing]', pad: 0 });
     },
   },
+  {
+    // Studio as a geometry editor (docs/plan-studio-editor.md): push/pull and a fillet in 3D, a pipe's steps, a rising handrail.
+    id: 'studio-editor',
+    async run(t) {
+      const { page } = t;
+      await t.fresh();
+      const storey = await t.storey();
+      const plan = 'plan:' + storey;
+      const rect = (x0, y0, x1, y1) => ({ type: 'polyline', pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], closed: true });
+      const draw = async (viewId, shape) => (await t.cmd('drafting.draw', { viewId, shape })).ids[0];
+      // A 3 × 2 m block, 1 m high, extruded from a rectangle on the plan.
+      const block = (await t.cmd('studio.extrude', { profileId: await draw(plan, rect(0, 0, 3, 2)), depth: 1 })).id;
+      const solid = async (id) => (await t.nodes()).find((n) => n.id === id);
+      const length = (m) => page.evaluate(async (m) => (await import('/src/engine/unitsStore.ts')).formatLength(m), m);
+      /** The 3D camera looking at a point from a side (azimuth: the way it looks; pitch below 0 looks down), the point at the view's middle. */
+      const look = async (target, azimuth, pitch, distance = 9) => {
+        await page.evaluate(async ([target, azimuth, pitch, distance]) => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.orbitTo({ target, azimuth, pitch, distance }, false), [target, azimuth, pitch, distance]);
+        await t.wait(700);
+      };
+      const middle = async () => { const b = await page.locator('[data-testid=view3d]').boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+      /** A face tool used where the camera looks: the face lights up under the mouse, a click asks for its value. */
+      const pickMiddle = async () => {
+        const [x, y] = await middle();
+        await page.mouse.move(x - 40, y - 30); await page.mouse.move(x, y, { steps: 6 });
+        await t.wait(900);
+        await page.mouse.click(x, y);
+        await t.wait(600);
+      };
+      await t.ui({ view: '3d', selection: null, selected: [] });
+      await page.waitForSelector('[data-testid=view3d] canvas', { timeout: 20_000 });
+      await t.wait(1500);
+
       // Push/pull: the top picked, an arrow stands on it and the mouse pulls it up, what it adds drawn in green; half a metre typed
       // beside the arrow holds it, Enter applies it, and the extrusion's depth takes it.
       await look({ x: 1.5, y: 1, z: 1 }, Math.PI / 4, -0.55);
