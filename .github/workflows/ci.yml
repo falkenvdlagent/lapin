@@ -34,6 +34,7 @@ jobs:
           rc=0
           dotnet test engine/tests/Lapin.Engine.Tests -nologo --logger "console;verbosity=normal" > test.log 2>&1 || rc=$?
           awk '/^  Failed /{ if (n++ < 10) { name = $2; msg = ""; for (i = 0; i < 6 && (getline line) > 0; i++) { if (line ~ /Stack Trace:/) break; if (line !~ /Error Message:/) msg = msg line "%0A" } print "::error title=" name "::" name "%0A" msg } } /^(Failed|Passed)!  /{ print "::notice title=totals::" $0 }' test.log
+          echo "::notice title=totals::$(grep -E '^(Total tests:|     (Passed|Failed|Skipped):| Total time:|Test Run)|Passed! |Failed! |aborted|crashed' test.log | tr '\n' ' ')"
           exit $rc
       # The licence check covers the UI's npm packages and the engine's NuGet
       # packages (dotnet list package, after the restore above), so it runs
