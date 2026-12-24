@@ -25,10 +25,10 @@ namespace Lapin.Engine.Tests;
 /// the DB SE's own equilibrium row is not in the PDFs at hand, so no Spanish EQU value is pinned.
 /// </para>
 /// <para>
-/// Four things the book draws are not what Lapin makes yet; each has a test, skipped, that names the gap and holds the book's
+/// Three things the book draws are not what Lapin makes yet; each has a test, skipped, that names the gap and holds the book's
 /// factors: the EQU combination of favourable and unfavourable parts (Figures 2.16, 2.22-2.24), an accompanying variable load
-/// only on the spans where it adds to the effect (Figures 2.10-2.13), permanent actions at γG,inf under a variable lead
-/// (Figure 2.14) and the quasi-permanent load on the span that deflects most (Figures 2.19, 2.20).
+/// only on the spans where it adds to the effect (Figures 2.10-2.13) and permanent actions at γG,inf under a variable lead
+/// (Figure 2.14).
 /// </para>
 /// </summary>
 public class Ec2WorkedExamplesCcipLoadingTests
@@ -313,7 +313,7 @@ public class Ec2WorkedExamplesCcipLoadingTests
         FindOfKind(f, "sls-frequent", [("G1", 1.0), ("G2", 1.0), ("Q-B:AB", 0.5), ("Q-B:BC", 0.5)]);
     }
 
-    [Fact(Skip = "Gap: Lapin loads the quasi-permanent variable action on every zone; the book's Figure 2.19 (maximum deformation at C) loads it on the cantilever BC alone and Figure 2.20 (maximum deformation AB) on AB alone, 0.3 qk each.")]
+    [Fact]
     public void Section_2_12_3_Figures_2_19_and_2_20_load_the_quasi_permanent_variable_action_on_one_span()
     {
         var f = Propped();

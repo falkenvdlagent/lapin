@@ -306,6 +306,7 @@ public sealed class DesignRun
             var shape = src.Section.Shape;
             List<Check> checks;
             Required? need = null;
+            SplitPiece? splitPiece = null;
             switch (kind)
             {
                 case "steel":
@@ -373,6 +374,7 @@ public sealed class DesignRun
                     cm = cm with { ProvidedStirrups = pst, ProvidedBars = column ? pbars : null };
                     List<ForceSet> quasi = column ? [] : Run.MemberQuasiPermanentForces(k);
                     (checks, need) = ConcreteMembers.Check(cm, sets, quasi, DesignSettings.Exposure(project));
+                    if (quasi.Count > 0 && Run.PiecesOf(k).Count > 1) splitPiece = new SplitPiece(Members.Count, k, cm, quasi, need, endI, endJ, Run.HoldsAlong(e.J, e.Ey));
                     if (ConcreteMembers.LeverArmRatio(cm, sets) is { } arm)
                         _bestPracticeMeasures.Add(new BestPracticeRuleSection.Measure("concrete.leverArm", src.SourceId, src.Name, arm.Ratio, arm.Set.Key, arm.Set.Name,
                             arm.AsMinGoverns ? AsMinGoverns : null));
@@ -413,6 +415,7 @@ public sealed class DesignRun
             SetLengths? shown = bySet != null && shownKey != null && bySet.TryGetValue(shownKey, out var sl) ? sl : null;
             if (informative && shown != null && (shown.Y.FromAlpha != null || shown.Z.FromAlpha != null))
                 notes.Add($"From αcr (shown only, not used): l0 {(shown.Y.FromAlpha is { } ay ? Checks.F(ay, "0.##") + " m" : "–")} about the strong axis, {(shown.Z.FromAlpha is { } az ? Checks.F(az, "0.##") + " m" : "–")} about the weak one, under „{sets.First(x => x.Key == shownKey).Name}”: the analysis' EI is uncracked, and EN 1992-1-1 5.8.3.2 gives l0 by its own formulae (the checks keep k·L).");
+            if (splitPiece != null) _splitPieces.Add(splitPiece);
             Members.Add(new MemberDesign(k, e.Id, src.SourceId, src.Name, kind, mm.Mat.Grade, src.Kind, storey, checks, need, notes)
             {
                 Standard = kind switch { "steel" => steelStd.Label, "concrete" => concreteStd.Label, _ => "SR EN 1995-1-1" },
@@ -421,6 +424,7 @@ public sealed class DesignRun
                     shown != null ? shownKey : null, shown != null ? sets.First(x => x.Key == shownKey).Name : null),
             });
         }
+        SplitBarDeflections();
         Sway(sp);
         if (alphaMembers > 0) AlphaNote(alphaMembers);
         if (Members.Any(x => x.Material == "steel")) SecondOrderNote();
@@ -429,6 +433,43 @@ public sealed class DesignRun
 
     bool _prepared;
     Dictionary<string, double>? _whole;
+
+    /// <summary>A concrete beam piece with its quasi-permanent combinations, kept for its bar's whole-length deflection (<see cref="SplitBarDeflections"/>).</summary>
+    sealed record SplitPiece(int Index, int K, ConcreteMember Cm, IReadOnlyList<ForceSet> Quasi, Required Need, End EndI, End EndJ, bool SupportsJ);
+    readonly List<SplitPiece> _splitPieces = [];
+
+    /// <summary>
+    /// A split bar's calculated deflection (7.4.3, 7.4.1) over its whole length: each of its pieces' concrete.deflectionCalc row takes the bar's
+    /// check (<see cref="ConcreteMembers.BarDeflection"/>), with the supports the bar stands on along it: its ends unless free, and the
+    /// joints a support holds. A bar whose pieces are not all concrete beams with quasi-permanent combinations keeps its pieces' own rows.
+    /// </summary>
+    void SplitBarDeflections()
+    {
+        var byK = _splitPieces.ToDictionary(p => p.K);
+        foreach (var p in _splitPieces)
+        {
+            var ordered = Run.PiecesOf(p.K);
+            if (ordered.Count < 2 || ordered[0] != p.K || !ordered.All(byK.ContainsKey)) continue;
+            var rows = ordered.Select(j => byK[j]).ToList();
+            // Each joint between two pieces must carry the bar's line (SpanAround's rule): a column, wall or crossing bar meeting it
+            // unheld, or a bend, leaves the bar not verified, as it was before pieces were integrated.
+            var dir = Run.Problem.Members[p.K].Ey;
+            if (Enumerable.Range(0, rows.Count - 1).Any(j => !Run.JointCarries(ordered[j], ordered[j + 1], dir))) continue;
+            // One bar has one steel: each piece carries the bar's governing bars, the most any piece needs on each face, as the whole bar does.
+            var steel = new[] { rows.Max(r => r.Need.Bottom), rows.Max(r => r.Need.Top) };
+            var pieces = rows.Select(r => new BarPiece(r.Cm, Run.PieceOffset(r.K), r.Quasi, steel)).ToList();
+            var total = pieces[^1].Offset + pieces[^1].Member.L;
+            var stations = new List<double>();
+            if (rows[0].EndI != End.Free) stations.Add(0);
+            if (rows[^1].EndJ != End.Free) stations.Add(total);
+            for (var j = 0; j < rows.Count - 1; j++)
+                if (rows[j].SupportsJ) stations.Add(pieces[j].Offset + pieces[j].Member.L);
+            double? fixedRoot = rows[0].EndI == End.Fixed && rows[^1].EndJ == End.Free ? 0 : rows[^1].EndJ == End.Fixed && rows[0].EndI == End.Free ? total : null;
+            var check = ConcreteMembers.BarDeflection(pieces, new BarSupports(stations, fixedRoot));
+            foreach (var r in rows)
+                Members[r.Index] = Members[r.Index] with { Checks = Members[r.Index].Checks.Select(c => c.Key == "concrete.deflectionCalc" ? check : c).ToList() };
+        }
+    }
 
     /// <summary>A concrete member's αcr length beside the k·L it keeps (shown only, §14.24).</summary>
     static UsedLength Informed(UsedLength u, double kL) => new(kL, "k", "EN 1992-1-1 5.8.3.2: l0 by its own rules; the αcr one shown only", u.FromAlpha, u.Alpha, u.Mode);

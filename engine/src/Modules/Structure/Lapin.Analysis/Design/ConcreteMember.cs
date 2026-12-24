@@ -49,6 +49,15 @@ public sealed record LeverArmReading(double? Ratio, ForceSet Set, bool AsMinGove
 /// <summary>A stretch of a bar (m from its i end) and the Asw/s (m²/m) its type's stirrups give there.</summary>
 public sealed record StirrupZone(double From, double To, double AswS);
 
+/// <summary>
+/// One piece of a split bar for its whole-bar deflection: its member (its length and section), its place along the bar (m from the bar's
+/// start), its quasi-permanent combinations (the same order in every piece) and the bar's reinforcement, the bottom and top As (m²) of <see cref="Required"/>.
+/// </summary>
+public sealed record BarPiece(ConcreteMember Member, double Offset, IReadOnlyList<ForceSet> Quasi, double[] Need);
+
+/// <summary>A split bar's supports along it (m from its start), and the fixed root of a cantilever whose other end is free (null otherwise).</summary>
+public sealed record BarSupports(IReadOnlyList<double> Stations, double? FixedRoot);
+
 /// <summary>What a concrete member needs: bottom and top bars (beams), the bars all round (columns), the stirrups (m², m²/m).</summary>
 public sealed record Required(double Bottom, double Top, double Total, double Stirrups, double Side = 0);
 
@@ -227,7 +236,7 @@ public static class ConcreteMembers
         if (split)
             return new Check("concrete.deflectionCalc", "Deflection (by calculation)", $"{N} 7.4.3, 7.4.1", 0,
                 [new("L", physicalLength, "m"), new("piece", m.L, "m"), new("limit", limit * 1000, "mm")],
-                $"Quasi-permanent combination (slsq); the source beam ({Checks.F(physicalLength, "0.###")} m) is split into pieces, so calculated deflection over the whole span is not verified.", false)
+                $"Quasi-permanent combination (slsq); the source beam ({Checks.F(physicalLength, "0.###")} m) is split into pieces, so its deflection is worked out over the whole bar where its joints carry the line, otherwise it is not verified.", false)
                 { Combination = quasi[0].Key, CombinationName = quasi[0].Name };
         if (weak is { } wkMy)
         {
@@ -304,6 +313,144 @@ public static class ConcreteMembers
         }
         return new Check("concrete.deflectionCalc", "Deflection (by calculation)", $"{N} 7.4.3, 7.4.1", wd.W / limit, values, note, done)
             { Combination = wd.Set.Key, CombinationName = wd.Set.Name, X = wd.X };
+    }
+
+    /// <summary>
+    /// A split bar's calculated deflection (EN 1992-1-1 7.4.3, 7.4.1) integrated over the whole bar, not one piece: each piece's curvature at
+    /// its place along the bar from the bar's reinforcement (the most any piece needs on each face), the pieces' quasi-permanent moments joined into one bar per combination. Two
+    /// supports give the deflection relative to the line through them, so an overhang beyond them counts: the span is checked against
+    /// L/250 over the supports' distance, each overhang against 2a/250 over its length (a the overhang). One fixed root with the other end
+    /// free is a cantilever. Any other number of supports, pieces that differ in section, or an unusable section leaves the row not verified.
+    /// The values are signed (negative below the supports' line): the midspan and the tip beyond the supports.
+    /// </summary>
+    public static Check BarDeflection(IReadOnlyList<BarPiece> pieces, BarSupports supports)
+    {
+        var first = pieces[0].Member;
+        var N = NormOf(first);
+        var c = first.C;
+        var d = first.H - c.Edge;
+        var d2 = c.Edge;
+        var last = pieces[^1];
+        var length = last.Offset + last.Member.L;
+        var limitOver = c.Ndp.DeflectionLimit;
+        var quasiNames = pieces[0].Quasi;
+        Check Refuse(string why, params Shown[] values) =>
+            new Check("concrete.deflectionCalc", "Deflection (by calculation)", $"{N} 7.4.3, 7.4.1", 0, values, $"Quasi-permanent combination (slsq); {why}", false)
+            { Combination = quasiNames.FirstOrDefault()?.Key ?? "slsq", CombinationName = quasiNames.FirstOrDefault()?.Name ?? "SLS quasi-permanent" };
+        if (pieces.Any(p => p.Member.B != first.B || p.Member.H != first.H || p.Member.C.Edge != c.Edge || p.Member.C.Ecm != c.Ecm || p.Member.C.Fctm != c.Fctm))
+            return Refuse("the pieces differ in section or material, so the bar's deflection is not worked out; deflection is not verified.");
+        if (pieces.Any(p => p.Quasi.Count != quasiNames.Count))
+            return Refuse("the pieces hold different quasi-permanent combinations, so the bar's deflection is not worked out; deflection is not verified.");
+        if (d <= 0 || d2 < 0 || first.B <= 0 || first.H <= 0 || pieces.Any(p => p.Need.Length < 2 || !(p.Need[0] > 0) || !(p.Need[1] > 0) || !double.IsFinite(p.Need[0]) || !double.IsFinite(p.Need[1])))
+            return Refuse("effective depth or section geometry is not positive, or a piece has no usable tension steel; deflection is not verified.");
+        var stations = supports.Stations.OrderBy(x => x).ToList();
+        var cantilever = stations.Count == 1 && supports.FixedRoot is { } root && Math.Abs(root - stations[0]) < 1e-9;
+        if (!cantilever && stations.Count != 2)
+            return Refuse($"the bar stands on {stations.Count} support{(stations.Count == 1 ? "" : "s")} along it: its deflection is worked out for one fixed root with the other end free, or for two supports, so it is not verified.", new Shown("L", length, "m"));
+
+        // The pieces' moments joined into one bar: each piece's sections at its offset, a joint's section (the piece's i end) taken once.
+        ForceSet Joined(int i)
+        {
+            var sections = new List<Section>();
+            foreach (var p in pieces)
+                foreach (var s in p.Quasi[i].Sections)
+                {
+                    var x = s.X + p.Offset;
+                    if (sections.Count > 0 && x <= sections[^1].X + 1e-9) continue;
+                    sections.Add(s with { X = x });
+                }
+            return new ForceSet(quasiNames[i].Key, quasiNames[i].Name, sections, length) { Duration = quasiNames[i].Duration, Seismic = quasiNames[i].Seismic };
+        }
+        var joined = Enumerable.Range(0, quasiNames.Count).Select(Joined).ToList();
+
+        var tensionLimit = 1e-3 * c.Fctm * 1000 * first.B * first.H;
+        (double N, ForceSet Set, double X)? tension = null;
+        (double My, ForceSet Set, double X)? weak = null;
+        foreach (var q in joined)
+            foreach (var s in q.Sections)
+            {
+                if (s.N > tensionLimit && (tension is not { } t || s.N > t.N)) tension = (s.N, q, s.X);
+                if (Math.Abs(s.My) > 1e-6 && (weak is not { } wm || Math.Abs(s.My) > Math.Abs(wm.My))) weak = (s.My, q, s.X);
+            }
+        if (weak is { } wk)
+            return Refuse($"weak-axis bending (My = {Checks.F(wk.My, "0.###")} kN·m) is present and the bending-only deflection check covers Mz only, so it is not verified.");
+
+        var h = length / 400;
+        double At(double[] w, double x)
+        {
+            var t = Math.Clamp(x / h, 0, w.Length - 1);
+            var i = Math.Min((int)Math.Floor(t), w.Length - 2);
+            return w[i] + (w[i + 1] - w[i]) * (t - i);
+        }
+        (double Util, double W, double X, double Limit, double Mid, double? Tip, ForceSet Set)? best = null;
+        var unusable = false;
+        foreach (var q in joined)
+        {
+            if (!q.Sections.Any(s => Math.Abs(s.Mz) > 1e-9)) continue;
+            var bad = false;
+            double K(double x)
+            {
+                var mm = q.At(x).Mz;
+                if (Math.Abs(mm) < 1e-9) return 0;
+                var bottom = mm > 0;
+                var j = pieces.Select((p, idx) => (p, idx)).Last(t => t.p.Offset <= x + 1e-12).idx;
+                var need = pieces[j].Need;
+                var r = ConcreteDesign.Curvature(first.B, first.H, d, d2, bottom ? need[0] : need[1], bottom ? need[1] : need[0], Math.Abs(mm), c);
+                if (r == null) { bad = true; return 0; }
+                return mm > 0 ? r.Curvature : -r.Curvature;
+            }
+            if (cantilever)
+            {
+                var (w, xw) = ConcreteDesign.DeflectionFromCurvature(K, length, true, stations[0] < 1e-9);
+                if (bad) { unusable = true; continue; }
+                var limit = 2 * length / limitOver;
+                if (best is not { } b0 || w / limit > b0.Util) best = (w / limit, w, xw, limit, 0, null, q);
+                continue;
+            }
+            var prof = ConcreteDesign.DeflectionBetweenSupports(K, length, stations[0], stations[1]);
+            if (bad) { unusable = true; continue; }
+            var parts = new List<(double From, double To, double Limit)> { (stations[0], stations[1], (stations[1] - stations[0]) / limitOver) };
+            if (stations[0] > 1e-9) parts.Add((0, stations[0], 2 * stations[0] / limitOver));
+            if (length - stations[1] > 1e-9) parts.Add((stations[1], length, 2 * (length - stations[1]) / limitOver));
+            // The overhangs' largest deflection, signed: the tip beyond the supports (none without an overhang).
+            var overhangs = parts.Skip(1).Select(p => Enumerable.Range(0, prof.Length).Where(i => i * h >= p.From - 1e-9 && i * h <= p.To + 1e-9).MaxBy(i => Math.Abs(prof[i]))).ToList();
+            double? tip = overhangs.Count == 0 ? null : prof[overhangs.MaxBy(i => Math.Abs(prof[i]))];
+            foreach (var part in parts)
+            {
+                var im = Enumerable.Range(0, prof.Length).Where(i => i * h >= part.From - 1e-9 && i * h <= part.To + 1e-9).MaxBy(i => Math.Abs(prof[i]));
+                var util = Math.Abs(prof[im]) / part.Limit;
+                if (best is { } bb && util <= bb.Util) continue;
+                best = (util, Math.Abs(prof[im]), im * h, part.Limit, At(prof, (stations[0] + stations[1]) / 2), tip, q);
+            }
+        }
+        if (best is not { } r)
+        {
+            if (!unusable)
+                return new Check("concrete.deflectionCalc", "Deflection (by calculation)", $"{N} 7.4.3, 7.4.1", 0, [new("w", 0, "mm"), new("L", length, "m")],
+                    $"Quasi-permanent combination (slsq). No station had a quasi-permanent moment to read.")
+                    { Combination = quasiNames[0].Key, CombinationName = quasiNames[0].Name };
+            return Refuse("a section along the bar is not usable for its curvature; deflection is not verified.");
+        }
+        var values = new List<Shown> { new("w", r.W * 1000, "mm"), new("limit", r.Limit * 1000, "mm"), new("L", length, "m") };
+        if (!cantilever)
+        {
+            values.Add(new("w midspan", r.Mid * 1000, "mm"));
+            if (r.Tip is { } tp) values.Add(new("w tip", tp * 1000, "mm"));
+        }
+        var phi = c.Ndp.Creep;
+        var beta = c.Ndp.BetaLong;
+        var note = $"Quasi-permanent combination (slsq); the bar's {pieces.Count} pieces integrated over their whole length ({Checks.F(length, "0.###")} m), "
+            + (cantilever ? "a cantilever from its fixed root" : $"relative to the supports at {Checks.F(stations[0], "0.##")} m and {Checks.F(stations[1], "0.##")} m")
+            + "; cracked-section curvature interpolated by 7.4.3(3), creep through Ec,eff = Ecm/(1 + φ) (7.4.3(5), eq. 7.20) with φ = "
+            + $"{Checks.F(phi, "0.###")}, β = {Checks.F(beta, "0.###")}; limit L/{Checks.F(limitOver, "0.#")} over the span and 2a/{Checks.F(limitOver, "0.#")} over each overhang (7.4.1(4)); shrinkage curvature (7.4.3(6)) not included.";
+        var done = tension is null;
+        if (tension is { } tx)
+        {
+            values.Add(new("N tension", tx.N, "kN"));
+            note += $" Axial tension (N = {Checks.F(tx.N, "0.###")} kN) is present; the bending-only deflection check does not include it, so the row is not verified.";
+        }
+        return new Check("concrete.deflectionCalc", "Deflection (by calculation)", $"{N} 7.4.3, 7.4.1", r.Util, values, note, done)
+            { Combination = r.Set.Key, CombinationName = r.Set.Name, X = r.X };
     }
 
     /// <summary>

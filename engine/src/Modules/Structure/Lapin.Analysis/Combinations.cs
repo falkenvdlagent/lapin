@@ -280,16 +280,18 @@ public static class Combinations
                 o.Add(Make(full, kind, factors));
             }
         }
-        // A ULS lead: a zoned variable case pattern-loaded (EN 1992-1-1 5.1.3), each arrangement its loaded zones at fl and the others
-        // off, the whole-case load always on; the fully loaded one keeps the key uls/<id> (as before zones), the others name their
-        // zones (uls/<id>:L+C). A case without zones is one combination as before.
-        void Lead(string prefix, string kind, LoadCase lead, HashSet<LoadCase> others, Func<LoadCase, double> gp, double fl, Func<LoadCase, double> fo)
+        // A lead: a zoned variable case pattern-loaded (EN 1992-1-1 5.1.3), each arrangement its loaded zones at fl and the others
+        // off, the whole-case load always on. The ULS lead keeps the fully loaded one under its key uls/<id> (as before zones) and
+        // the others name their zones (uls/<id>:L+C). The quasi-permanent lead (prefix slsq/) passes keepFull false: the all-zones
+        // slsq combination already exists, so the fully loaded arrangement is skipped. A case without zones is one combination as before.
+        void Lead(string prefix, string kind, LoadCase lead, HashSet<LoadCase> others, Func<LoadCase, double> gp, double fl, Func<LoadCase, double> fo, bool keepFull = true)
         {
             var zones = report.Zones(lead);
             if (zones.Count == 0) { Add(prefix + lead.Id, kind, lead, [new Factor(lead, fl)], others, gp, fo); return; }
             var whole = report.WholeCase(lead) ? new[] { new Factor(Sub(lead, null), fl) } : Array.Empty<Factor>();
             foreach (var on in Arrangements(zones, lead.ZonePatterns))
             {
+                if (!keepFull && on.Count == zones.Count) continue;
                 var leadFactors = whole.Concat(zones.Select(z => new Factor(Sub(lead, z), on.Contains(z) ? fl : 0.0)));
                 Add(prefix + lead.Id + (on.Count == zones.Count ? "" : SubCases.Separator + string.Join("+", on)), kind, lead, leadFactors, others, gp, fo);
             }
@@ -345,9 +347,16 @@ public static class Combinations
         foreach (var lead in q)
             foreach (var others in Choices(lead))
                 Add($"slsf/{lead.Id}", "sls-frequent", lead, At(report, lead, lead.Psi.Psi1), others, _ => 1, c => c.Psi.Psi2);
+        // The quasi-permanent combination (EN 1990 6.5.3, ψ2 on the variable actions): every variable case at ψ2 under the key slsq. A zoned
+        // one is then pattern-loaded in turn, as a ULS lead is (EN 1992-1-1 5.1.3): its arrangements at ψ2 with the others at ψ2 whole, named
+        // slsq/<id>:<zones> (its fully loaded arrangement is the key slsq). Two zoned cases are never both partial in one combination.
         if (g.Count > 0 || q.Count > 0)
             foreach (var others in Choices(null))
                 Add("slsq", "sls-quasi", null, [], others, _ => 1, c => c.Psi.Psi2);
+        foreach (var lead in q)
+            if (report.Zones(lead).Count > 0 && Math.Abs(lead.Psi.Psi2) > 1e-12)
+                foreach (var others in Choices(lead))
+                    Lead("slsq/", "sls-quasi", lead, others, _ => 1, lead.Psi.Psi2, c => c.Psi.Psi2, keepFull: false);
         }
         o.RemoveAll(c => c.Factors.Count == 0);
         // Pattern loading said plainly: where a zoned case leads an ultimate combination, its arrangements; everywhere else
@@ -364,6 +373,12 @@ public static class Combinations
             notes.Add(listed.Count > 0
                 ? ZonesAllOn(c, zones, "the rules' listed combinations")
                 : $"„{c.Code}” is pattern-loaded over its zones {string.Join(", ", zones)} where it leads an ultimate combination ({how}): {count} combination{(count == 1 ? "" : "s")}. Elsewhere all its zones are loaded (accompanying, 6.10a, serviceability).");
+            if (listed.Count == 0 && Math.Abs(c.Psi.Psi2) > 1e-12)
+            {
+                // The case's own partial arrangements: the combinations of the others' choices repeat them, so they are not counted.
+                var partial = Arrangements(zones, c.ZonePatterns).Count(on => on.Count < zones.Count);
+                notes.Add($"„{c.Code}” is pattern-loaded over its zones {string.Join(", ", zones)} in the quasi-permanent combination (ψ2): {partial} arrangement{(partial == 1 ? "" : "s")} beside the fully loaded one.");
+            }
         }
         // A zoned permanent case: its zones take γG,sup or γG,inf per span in the ultimate combinations (part 2); the others load all.
         // Past the cap there is the one pattern without spans: the cap's note says so, and the case loads all its zones as before.
