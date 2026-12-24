@@ -354,7 +354,7 @@ public static class Combinations
             foreach (var others in Choices(null))
                 Add("slsq", "sls-quasi", null, [], others, _ => 1, c => c.Psi.Psi2);
         foreach (var lead in q)
-            if (ZonesOf(report, lead).Count > 0 && Math.Abs(lead.Psi.Psi2) > 1e-12)
+            if (report.Zones(lead).Count > 0 && Math.Abs(lead.Psi.Psi2) > 1e-12)
                 foreach (var others in Choices(lead))
                     Lead("slsq/", "sls-quasi", lead, others, _ => 1, lead.Psi.Psi2, c => c.Psi.Psi2, keepFull: false);
         }
