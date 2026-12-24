@@ -1,7 +1,8 @@
 /**
  * A wall opening's small configurator (a tester's report #114, decision 392): its size, sill, head, reveal finish and
  * lintel over a picture of it in its wall, applied as one step to the openings selected; and the opening made a door or
- * a window of a type, where it is, its GlobalId kept (fitted: a type of its size and head).
+ * a window of a type, where it is, its GlobalId kept (fitted: a type of its size and head; keeping its hole as it is, decision 4460:
+ * a door in a portal, the hole's size, head and finish staying and the type standing inside it).
  */
 
 import { backdropClose } from '../../shell/Dialog';
@@ -14,7 +15,7 @@ import type { NodeDto } from '../../engine/protocol';
 import { LengthField } from '../../shell/cells';
 import { SillFromRows } from './SillFromRows';
 import { sillFromOf, type SillFrom } from './sillFrom';
-import { outline, type HeadKind, type Pt } from './openingShape';
+import { headKind, outline, type HeadKind, type Pt } from './openingShape';
 
 /** The opening the dialog edits, and whether it opens on its Change to part. */
 export const openingDialog: { current: { id: string; ids: string[]; change?: 'door' | 'window' } | null } = { current: null };
@@ -28,7 +29,7 @@ export type RevealKind = 'none' | 'plaster' | 'lining';
 export const REVEALS: { kind: RevealKind; label: string }[] = [{ kind: 'none', label: 'None' }, { kind: 'plaster', label: 'Plaster' }, { kind: 'lining', label: 'Lining' }];
 export const HEAD_KINDS: { kind: HeadKind; label: string }[] = [
   { kind: 'rect', label: 'Rectangle' }, { kind: 'segmental', label: 'Segmental arch' }, { kind: 'elliptical', label: 'Elliptical arch' },
-  { kind: 'round', label: 'Semicircle' }, { kind: 'radiused', label: 'Radiused corners' },
+  { kind: 'pointed', label: 'Pointed arch' }, { kind: 'round', label: 'Semicircle' }, { kind: 'radiused', label: 'Radiused corners' },
 ];
 /** A reveal's own thickness and material, as the engine's BareOpenings.DefaultThickness and DefaultMaterial. */
 export const revealThickness = (kind: RevealKind) => (kind === 'lining' ? 0.02 : 0.015);
@@ -42,7 +43,7 @@ export function draftOf(node: NodeDto): OpeningDraft {
   const r = node.props.reveal;
   return {
     width: n(node.props.width, 1), height: n(node.props.height, 2), sill: n(node.props.sill, 0), sillFrom: sillFromOf(node),
-    shape: k === 'segmental' || k === 'elliptical' || k === 'round' || k === 'radiused' || k === 'circle' ? k : 'rect',
+    shape: headKind(k),
     rise: typeof node.props.rise === 'number' ? node.props.rise : null,
     reveal: r === 'plaster' || r === 'lining' ? r : 'none',
     revealThickness: typeof node.props.revealThickness === 'number' ? node.props.revealThickness : null,
@@ -98,6 +99,7 @@ export function OpeningDialog() {
   // A kind with no type yet in the project: its first type is made for it (kind:door, kind:window).
   const [typeId, setTypeId] = useState<string>(() => (target?.change === 'window' ? ofClass({ nodes, relations }, 'IfcWindowType')[0]?.id ?? 'kind:window' : ofClass({ nodes, relations }, 'IfcDoorType')[0]?.id ?? 'kind:door'));
   const [fit, setFit] = useState(true);
+  const [keepHole, setKeepHole] = useState(false);
   const close = () => { openingDialog.current = null; useUi.setState({ dialog: null }); };
   if (!target || !node || !draft) return null;
   const set = (patch: Partial<OpeningDraft>) => setDraft({ ...draft, ...patch });
@@ -112,7 +114,7 @@ export function OpeningDialog() {
   const change = async () => {
     if (!typeId) return;
     if (dirty) { await execute('architecture.updateWallOpening', { ids: target.ids, ...diff }); if (useSession.getState().error) return; }
-    const r = await execute('architecture.openingToFill', { id: target.id, ...(typeId.startsWith('kind:') ? { kind: typeId.slice(5) } : { typeId }), fit }) as { id?: string } | null | undefined;
+    const r = await execute('architecture.openingToFill', { id: target.id, ...(typeId.startsWith('kind:') ? { kind: typeId.slice(5) } : { typeId }), fit, ...(keepHole ? { keepHole: true } : {}) }) as { id?: string } | null | undefined;
     if (r?.id) { select(r.id); close(); }
   };
   return (
@@ -156,7 +158,8 @@ export function OpeningDialog() {
               <optgroup label="Door">{types.some((ty) => ty.type === 'IfcDoorType') ? types.filter((ty) => ty.type === 'IfcDoorType').map((ty) => <option key={ty.id} value={ty.id}>{ty.name}</option>) : <option value="kind:door">Door</option>}</optgroup>
               <optgroup label="Window">{types.some((ty) => ty.type === 'IfcWindowType') ? types.filter((ty) => ty.type === 'IfcWindowType').map((ty) => <option key={ty.id} value={ty.id}>{ty.name}</option>) : <option value="kind:window">Window</option>}</optgroup>
             </select>
-            <label><input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} /> Fit the type to the opening (a type of its size)</label>
+            <label><input type="checkbox" data-field="opening-dialog-fit" checked={fit} onChange={(e) => setFit(e.target.checked)} /> Fit the type to the opening (a type of its size)</label>
+            <label><input type="checkbox" data-field="opening-dialog-keep-hole" checked={keepHole} onChange={(e) => setKeepHole(e.target.checked)} /> Keep the hole as it is (its size, head and finish; the type stands inside it)</label>
             <button type="button" className="btn" data-action="opening-change" onClick={() => void change()}>Change</button>
           </div>
         </div>

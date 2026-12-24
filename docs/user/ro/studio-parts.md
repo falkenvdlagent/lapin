@@ -91,6 +91,14 @@ Un cerc care urcă, cu o țeavă rotundă de-a lungul lui.
 
    ![Piesa plasată în model: o mână curentă în spirală](shots/parts-shapes-spiral.webp)
 
+### Lofturi: suprafețe riglate, colț cu colț
+
+Un **Loft** drept duce fiecare punct al unui profil drept la punctul lui de pe următorul. O latură ale cărei colțuri nu stau într-un plan e o față strâmbă, riglată (un paraboloid hiperbolic între două linii înclinate una față de alta), iar Lapin o așază în bucăți la fel de fine ca orice curbă, ca să urmeze suprafața; laturile plane rămân cum sunt.
+
+- **Potrivirea profilelor**, sub schițele loftului, spune cum se aliniază profilele. **Colț cu colț** unește colțul 1 al fiecărui profil cu colțul 1 al următorului și așa mai departe, așa cum sunt desenate: fiecare profil are nevoie de tot atâtea colțuri, desenate în același sens. Două poligoane egale, cel de sus rotit, dau astfel un hiperboloid riglat, iar benzile subțiri înclinate una față de alta (un paraboloid hiperbolic, un acoperiș din multe benzi) ies cum sunt desenate. **După lungime** face ca punctele profilelor să se întâlnească la aceeași fracțiune din lungimea fiecărui contur, numărată de unde o linie spre est din mijlocul lui îl taie, pentru profile cu număr diferit de colțuri. **Automat**, implicit, înseamnă colț cu colț când fiecare profil are tot atâtea colțuri desenate în același sens și după lungime în rest (și pentru un loft neted prin trei profile sau mai multe, ca să rămână suprafața lui exactă). Un proiect salvat de un Lapin mai vechi își păstrează lofturile cum erau: se deschid pe **După lungime**.
+- Un profil scris în definiția piesei (`profiles: [{points, plane, offset}]`) stă la decalajul corpului plus `offset`-ul lui: decalajul lui se măsoară de la al corpului, nu de la originea piesei. La fel și al unei schițe de profil.
+- Profilele vin unul după altul de-a lungul loftului. Un loft ale cărui profile se intersectează sau se întorc unul peste altul e refuzat, iar Lapin spune la ce profil, în loc să-l construiască deschis.
+
 ### Un corp liber
 
 O pernă care rămâne atât de lată și de adâncă cât spune piesa, ridicată la mijloc.
@@ -109,6 +117,10 @@ O pernă care rămâne atât de lată și de adâncă cât spune piesa, ridicat�
    ![Aceeași pernă plasată de două ori, una lată de 1,6 m](shots/parts-shapes-free-wide.webp)
 
 Butonul **Fă o piesă** din fișa unui solid SubD (pagina Studio) face același lucru dintr-un corp pe care l-ai modelat deja în model.
+
+### Corpuri rotunde: Sferă și Tor
+
+Un bec, un glob, o coroniță: **Sferă** și **Tor** din uneltele editorului adaugă un corp rotund, fără schiță. Sfera are **Raza**; torul **Raza inelului** (până la mijlocul tubului), **Raza tubului** și **Axa** (verticală: culcat, sau pe x ori y: în picioare). **Centru x**, **y** și **z** îl așază față de originea piesei. Fiecare număr ia o lungime sau o formulă a parametrilor (`=R`), iar corpul se îmbină, taie sau intersectează cu celelalte ca orice corp. Amândouă sunt la fel de fine ca orice altă curbă a modelului și închise.
 
 ## Editorul de piese
 
@@ -131,11 +143,14 @@ Restul modelului se estompează și nu poate fi selectat, dar te poți prinde de
 | **Schiță** | O schiță pe un plan al originii piesei, cu o decalare opțională (o lungime sau `=formulă`). |
 | **Extrudare**, **Revoluție**, **Măturare**, **Loft** | Un corp dintr-o schiță: pe o adâncime (sau în ambele sensuri), în jurul unei axe cu un unghi, de-a lungul unei schițe-traseu sau prin mai multe schițe. Fiecare are **Operație**: **Nou**, **Îmbină** (îl unește cu corpul dinainte sau cu cel ales), **Tăiere** (îl scade din ele) sau **Intersectează** (păstrează doar ce are în comun cu el). **Găuri din contururile interioare** face gaură din orice contur închis din interiorul celui al corpului, și din unul desenat mai târziu. Un corp poate avea **Material** propriu. |
 | **Racordare**, **Teșire**, **Împinge/Trage**, **Coajă**, **Oglindește**, **Repetare** | Uneltele 3D ale Studio. În Editorul de piese ce fac ele e un **pas al piesei**, deci îl are fiecare obiect al piesei și urmează parametrii. |
+| **Sferă**, **Tor** | Un corp rotund fără schiță: raza (la tor razele inelului și tubului și axa) și centrul, fiecare o lungime sau `=formulă`. Vezi [Corpuri rotunde](#corpuri-rotunde-sferă-și-tor). |
 | **Panou dintr-o față**, **Panou vertical**, **Panou orizontal**, **Panou frontal** | Panouri făcute din fețele corpului director: vezi [Panouri dintr-un corp director](#panouri-dintr-un-corp-director). |
 
-Adâncimea, unghiul și decalările primesc o valoare în unitatea proiectului sau o formulă a parametrilor.
+Adâncimea, unghiul și decalările primesc o valoare în unitatea proiectului sau o formulă a parametrilor, cu sau fără `=` în față (`=W / 2` și `W / 2` sunt același lucru); la fel colțurile unei piese scrise de mână sau dintr-un script.
 
 **Aceleași comenzi ca în model.** EXTRUDE, REVOLVE, SWEEP și LOFT, scrise sau din fila Studio, cer în editorul de piese ce cer în model și fac un corp al piesei. Deschide o schiță a piesei, desenează profilul închis și rulează comanda: alege profilul, apoi scrie adâncimea (sau alege axa, traseul, celelalte schițe). Schița se termină singură și corpul se adaugă, într-un singur pas de anulare. Fără nicio schiță deschisă, comanda îți cere una dintre schițele piesei după nume (**S1**, **S2**…). Scrie **NEW**, **J** (**Join**, îmbină), **CUT** (tăiere) sau **INT** (**Intersect**, intersectează) la orice prompt ca să alegi operația; pornește ca Nou. O revoluție se poate roti în jurul axei proprii **U** sau **V** a schiței, o măturare poate merge de-a lungul altei schițe a piesei, iar un loft trece prin celelalte schițe ale piesei, în ordine. Booleenele fac la fel cu corpurile piesei: dă clic pe un corp în vederea 3D, apoi **SUBTRACT**, **UNION** sau **INTERSECT** (sau **BooleanDifference**, **BooleanUnion**, **BooleanIntersection**) îl face să taie, să se îmbine sau să se intersecteze cu corpul dinaintea lui, cum face un solid în model. Un corp are aceeași mărime oricum a fost făcut.
+
+**Un singur corp din mai multe.** Un corp pe care îl intersectează un corp de după el (secțiunea unui stâlp răsucită într-un sens și în celălalt, cele două păstrate doar unde se suprapun) nu poate fi pur și simplu îmbinat cu cel dinaintea lui: intersecția l-ar tăia apoi și pe acela. **UNION** pe un asemenea corp adaugă în schimb un pas **Unește** al piesei, după ce sunt făcute toate corpurile, iar corpurile ies ca un singur corp închis; alte corpuri unite cu același intră în același pas. Un pas de unire numește corpurile pe care le unește, sau toate corpurile piesei când nu numește niciunul; primul numit își păstrează materialul.
 
 ![Editorul de piese: un profil desenat pe schița piesei, EXTRUDE pe linia de comandă cu cuvintele New/Join/Cut/Intersect](shots/parts-editor-commands.webp)
 
@@ -359,6 +374,21 @@ O singură piesă plasată stă acolo unde era selecția și rămâne selectată
 - **Deform** (`Bend`, `Twist`, `Taper`) și **Flow** (`Flow along curve`): deformează sau înfășoară orice corp sculptural pe o curbă păstrând etanșeitatea.
 - **Trace**: extrage contururi închise dintr-o imagine PNG de referință direct într-o schiță editabilă a piesei.
 - **CNC**: verifică subtăierile pe 3 axe (`-Z`), colțurile interioare prea strânse față de diametrul frezei, pereții subțiri și pierderea de material; exportă **STL binar**, **3MF** (milimetri, Z-up, origine `G54`) și **heightmap PNG 16-bit**; împarte piesele mari în **plăci pe dimensiunea mesei CNC cu găuri de dibluri** sau le **feliază** în straturi 2.5D exportate ca **DXF**.
+
+## Șiruri de lumini
+
+Un șir de becuri pe streașină, ghirlande pe un gard, o instalație în jurul unui brad: selectează o piesă așezată (un bec făcut cu **Sferă**), apoi **Studio → Modifică → Multiplicări ▾ → Șir de lumini**.
+
+![O instalație în spirală pe un brad și un șir în ghirlande de-a lungul unui gard, cu cablul lui](shots/light-strings-3d.webp)
+
+![Dialogul Șir de lumini](shots/light-strings-dialog.webp)
+
+- **Linie**: **Puncte alese într-un plan** (la **Înălțimea punctelor** deasupra nivelului piesei; Enter le încheie), **De-a lungul unei linii alese într-un plan** (o linie, o polilinie, un arc, un perete sau un traseu 3D: înălțimile traseului 3D se păstrează, deci un șir urcă pe un fronton) sau **O spirală în jurul unei axe verticale** (centrul, **Înălțimea de jos**, **Înălțimea spiralei**, numărul de ture și o **Raza la bază** și **la vârf**: un con, pentru un brad).
+- **Copii date de** **Pasul lor** (măsurat de-a lungul șirului) sau **Numărul lor** (împărțite de la un capăt la altul).
+- **Săgeata dintre puncte**: cât atârnă șirul la mijlocul fiecărei deschideri, ca un cablu real (**Un lănțișor**) sau ca o parabolă. **Cârlige la fiecare** îl agață de mai multe puncte pe fiecare porțiune dreaptă: ghirlandele unui gard între stâlpi.
+- **Raza cablului**: un cablu subțire și închis de-a lungul șirului, refăcut odată cu el (0: fără).
+
+Șirul e un singur pas de anulare și rămâne o singură aranjare: becul selectat e prima lui copie, iar toate copiile sunt aceeași piesă, desenate ca instanțe ale unui singur corp oricâte ar fi. Îl schimbi în **Proprietăți → Repetare** sau muți traseul pe care îl urmează: copiile merg în noile locuri și își păstrează identitatea (și GlobalId-urile în IFC). Mai multe piese care alternează pe un șir (roșu, auriu, verde, albastru) se fac dintr-un script, cu `typeIds`.
 
 ## Mai departe
 

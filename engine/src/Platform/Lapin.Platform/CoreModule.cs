@@ -187,6 +187,7 @@ public sealed class CoreModule : ILapinModule
         StoreyCopy.Register(r);
         Clips.Register(r);
         Links.Register(r);
+        LinkedModels.Register(r);
         // Send to renderer (docs/plan-render-bridge.md R2): the render links, the files Twinmotion and D5 reload.
         RenderLinks.Register(r);
         // Point clouds linked, indexed outside the model, streamed to the views (docs/point-clouds.md).
@@ -545,7 +546,9 @@ public sealed class CoreModule : ILapinModule
                 var name = (string?)step?["command"] ?? throw new CommandException("A step needs its command.");
                 if (name == "edit.batch") throw new CommandException("A batch cannot hold another batch.");
                 var entry = catalog.Command(name) ?? throw new CommandException($"Unknown command „{name}”.");
-                results.Add(entry.Handler(ctx, step!["args"] as JsonObject ?? [])?.DeepClone());
+                var stepArgs = step!["args"] as JsonObject ?? [];
+                var answered = ctx is CommandContext { AnsweredByRun: { } run } ? run(name, stepArgs) : null;
+                results.Add((answered ?? entry.Handler(ctx, stepArgs))?.DeepClone());
                 progress?.Invoke(BatchStage, i + 1, steps.Count);
             }
             return results;
@@ -1117,7 +1120,7 @@ public static class Spatial
         var project = Project(edit.Model);
         if (project == null)
         {
-            project = new Entity(IdOf(edit, seed?.Project.Id), IfcClass.Project, seed?.Project.Name ?? "Project", new JsonObject { ["lengthUnit"] = "METRE", [ViewDetail.RevKey] = 1, [MaterialHatchUpgrade.RevKey] = MaterialHatchUpgrade.Rev, [ViewFilterUpgrade.RevKey] = ViewFilterUpgrade.Rev, [ViewStyles.StructureRevKey] = ViewStyles.StructureRev, [ViewStyles.FloorHatchRevKey] = ViewStyles.FloorHatchRev, [ViewStyles.FurnitureMaskRevKey] = ViewStyles.FurnitureMaskRev, [MaterialStandards.LookRevKey] = MaterialStandards.LookRev, [ProjectRevs.CurtainKeysKey] = ProjectRevs.CurtainKeys, [ProjectRevs.DimRulesKey] = ProjectRevs.DimRules, [ProjectRevs.PartCutsKey] = ProjectRevs.PartCuts });
+            project = new Entity(IdOf(edit, seed?.Project.Id), IfcClass.Project, seed?.Project.Name ?? "Project", new JsonObject { ["lengthUnit"] = "METRE", [ViewDetail.RevKey] = 1, [MaterialHatchUpgrade.RevKey] = MaterialHatchUpgrade.Rev, [ViewFilterUpgrade.RevKey] = ViewFilterUpgrade.Rev, [ViewStyles.StructureRevKey] = ViewStyles.StructureRev, [ViewStyles.FloorHatchRevKey] = ViewStyles.FloorHatchRev, [ViewStyles.FurnitureMaskRevKey] = ViewStyles.FurnitureMaskRev, [MaterialStandards.LookRevKey] = MaterialStandards.LookRev, [ProjectRevs.CurtainKeysKey] = ProjectRevs.CurtainKeys, [ProjectRevs.LoftMatchKey] = ProjectRevs.LoftMatch, [ProjectRevs.DimRulesKey] = ProjectRevs.DimRules, [ProjectRevs.PartCutsKey] = ProjectRevs.PartCuts });
             edit.Add(project);
         }
         var site = edit.Model.OfClass(IfcClass.Site).FirstOrDefault();
@@ -1222,10 +1225,14 @@ public static class Materials
     public static Entity Ensure(IEdit edit, string name, string? color = null)
     {
         if (Find(edit.Model, name) is { } found) return found;
-        var m = new Entity(edit.NewId(), IfcClass.Material, name, new JsonObject { ["color"] = color ?? DefaultColor(name) });
+        var m = Fresh(edit.NewId(), name, color);
         edit.Add(m);
         return m;
     }
+
+    /// <summary>A material as <c>material.create</c> starts one: the colour given, else the one its name suggests.</summary>
+    public static Entity Fresh(string id, string name, string? color = null) =>
+        new(id, IfcClass.Material, name, new JsonObject { ["color"] = color ?? DefaultColor(name) });
 
     /// <summary>The material categories the interface offers (IfcMaterial.Category; any other text is kept as given).</summary>
     public static readonly string[] Categories = ["Structure", "Finish", "Insulation", "Membrane", "Other"];

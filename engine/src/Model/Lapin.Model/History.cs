@@ -104,6 +104,15 @@ public sealed record Transaction(long Seq, string Label, IReadOnlyList<Change<En
     public IEnumerable<string> TouchedIds() =>
         Entities.Select(c => c.Id).Concat(Relations.SelectMany(Concerned)).Distinct();
 
+    /// <summary>Whether <paramref name="shorter"/> is the start of <paramref name="longer"/>.</summary>
+    static bool Prefix(IReadOnlyList<string> shorter, IReadOnlyList<string> longer)
+    {
+        if (shorter.Count > longer.Count) return false;
+        for (var i = 0; i < shorter.Count; i++)
+            if (!ReferenceEquals(shorter[i], longer[i]) && !string.Equals(shorter[i], longer[i], StringComparison.Ordinal)) return false;
+        return true;
+    }
+
     public static IEnumerable<string> Concerned(Change<Relation> c)
     {
         yield return c.Id;
@@ -115,6 +124,9 @@ public sealed record Transaction(long Seq, string Label, IReadOnlyList<Change<En
             yield break;
         }
         yield return a.Relating;
+        // Elements added at its end, or taken from it (an element placed on a storey of thousands, decision 4495): those, without a set of each side.
+        if (Prefix(b.Related, a.Related)) { for (var i = b.Related.Count; i < a.Related.Count; i++) yield return a.Related[i]; yield break; }
+        if (Prefix(a.Related, b.Related)) { for (var i = a.Related.Count; i < b.Related.Count; i++) yield return b.Related[i]; yield break; }
         var before = b.Related.ToHashSet();
         var after = a.Related.ToHashSet();
         foreach (var x in after) if (!before.Contains(x)) yield return x;
@@ -257,20 +269,32 @@ sealed class TransactionBuilder(ModelStore store, Func<string> newId) : IEdit
         // whether one takes an old id must not change the keys (the first run has none to give).
         var made = _entityOrder.Where(id => _entities[id] is { Before: null, After: not null }).ToList();
         var ids = made.ToDictionary(x => x, _ => "~", StringComparer.Ordinal);
+        // An entity made again keeps its id, but is read as a blank like a new one: what the edit made that names it had it blank the
+        // run before, when it was new.
+        var keyIds = new Dictionary<string, string>(ids, StringComparer.Ordinal);
+        foreach (var id in _entityOrder) if (pool.IsMadeAgain(id)) keyIds[id] = "~";
         var relatedBy = new Dictionary<string, List<Relation>>(StringComparer.Ordinal);
         var given = new HashSet<string>(StringComparer.Ordinal);
         foreach (var rid in _relationOrder)
             if (_relations[rid].After is { } r)
                 foreach (var x in r.Related)
-                    if (ids.ContainsKey(x)) (relatedBy.TryGetValue(x, out var l) ? l : relatedBy[x] = []).Add(r);
-        foreach (var id in made)
+                    if (ids.ContainsKey(x) || pool.IsMadeAgain(x)) (relatedBy.TryGetValue(x, out var l) ? l : relatedBy[x] = []).Add(r);
+        // In the order the edit touched them: an entity it makes again keeps its place among what it made.
+        foreach (var id in _entityOrder.ToList())
         {
+            if (!ids.ContainsKey(id))
+            {
+                if (pool.IsMadeAgain(id) && _entities[id].After is { } again)
+                    pool.Made(id, IdReuse.Key(again, relatedBy.GetValueOrDefault(id) ?? [], keyIds));
+                continue;
+            }
             var e = _entities[id].After!;
-            var key = IdReuse.Key(e, relatedBy.GetValueOrDefault(id) ?? [], ids);
+            var key = IdReuse.Key(e, relatedBy.GetValueOrDefault(id) ?? [], keyIds);
             var old = pool.Take(e.Class, x => store.Get(x) == null && store.GetRelation(x) == null && !given.Contains(x), key);
             if (old != null) { (map ??= new(StringComparer.Ordinal))[id] = old.Value.Id; given.Add(old.Value.Id); }
             pool.Made(old?.Id ?? id, key);
         }
+        pool.ForgetAgain();
         if (map == null) return null;
         var orders = pool.Orders;
         // Relationships first (the store indexes them by the ids they name), then the entities.
@@ -566,7 +590,7 @@ public sealed class History(ModelStore store)
             // A notebook cell run again (docs/plan-python-notebook-2.md §1.3): what it makes takes the ids its last run's had.
             if (_open != null && Reuse is { } pool) LastRenamed = b.Reuse(pool);
         }
-        catch { b.Rollback(); LastRenamed = null; throw; }
+        catch { b.Rollback(); LastRenamed = null; Reuse?.ForgetAgain(); throw; }
         if (b.EntityChanges.Count == 0 && b.RelationChanges.Count == 0) return null;
         if (_open != null)
         {

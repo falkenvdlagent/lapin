@@ -341,6 +341,25 @@ describe('the special shapes of a body', () => {
     expect(addBodyArgs('p', form('loft', { profiles: ['s2', 's3'], smooth: true }), sketches, mm)).toMatchObject({ args: { smooth: true } });
     const straight = addBodyArgs('p', form('loft', { profiles: ['s2'] }), sketches, mm);
     expect('args' in straight && 'smooth' in straight.args).toBe(false);
+    expect('args' in straight && 'match' in straight.args).toBe(false);
+  });
+
+  it('lofts corner to corner, by length or as the profiles allow', () => {
+    expect(addBodyArgs('p', form('loft', { profiles: ['s2'], match: 'index' }), sketches, mm)).toMatchObject({ args: { match: 'index' } });
+    expect(addBodyArgs('p', form('loft', { profiles: ['s2'], match: 'length' }), sketches, mm)).toMatchObject({ args: { match: 'length' } });
+    const auto = addBodyArgs('p', form('loft', { profiles: ['s2'], match: 'auto' }), sketches, mm);
+    expect('args' in auto && 'match' in auto.args).toBe(false);
+    const body = { name: 'L', op: 'loft' as const, profiles: ['s2'], match: 'index' as const };
+    const f = formFromBody(body, 's1', m);
+    expect(f.match).toBe('index');
+    expect(updateBodyArgs('p', body, f, mm)).toBeNull();
+    expect(updateBodyArgs('p', body, { ...f, match: 'auto' }, mm)).toMatchObject({ args: { match: null } });
+    expect(updateBodyArgs('p', body, { ...f, match: 'length' }, mm)).toMatchObject({ args: { match: 'length' } });
+    // An older project's loft, written by length when it opened (decision 4354), stays so.
+    const old = { name: 'L', op: 'loft' as const, profiles: ['s2'], match: 'length' as const };
+    expect(formFromBody(old, 's1', m).match).toBe('length');
+    expect(updateBodyArgs('p', old, formFromBody(old, 's1', m), mm)).toBeNull();
+    expect(formFromBody({ name: 'L', op: 'loft' as const, profiles: ['s2'] }, 's1', m).match).toBe('auto');
   });
 
   it('opens "More" by itself when a body has any of it', () => {

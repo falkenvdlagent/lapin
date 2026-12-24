@@ -14,6 +14,7 @@ import type { Vec2 } from '../../platform/module';
 import { notify, select, useUi } from '../../app/store';
 import { execute, query, undo, useSession } from '../../engine/session';
 import { beginMove3d } from '../moveIn3d';
+import { movable, setFilter as setSubFilter, subMoveHook, useSubPick } from '../subPick';
 import { sketchPlaneOpen } from '../sketch/sketch3d';
 import { deleteElements } from '../../engine/dependents';
 import { ucsOf, useLocation } from '../../app/location';
@@ -56,8 +57,8 @@ export interface CadHost {
   pickDrafts?(p: Vec2): { id: string; shape: Shape; d: number }[];
   /** A level's line under a point in a section or an elevation (a storey's): the storey and the line's height in the view. */
   pickLevel?(p: Vec2): { id: string; y: number } | null;
-  /** Anything selectable under a point (a drafted shape, an annotation, an element). */
-  pickAny(p: Vec2): string | null;
+  /** Anything selectable under a point (a drafted shape, an annotation, an element); `linked`: a linked element too (the tag tool's only, decision 4491). */
+  pickAny(p: Vec2, o?: { linked?: boolean }): string | null;
   /** A model element under a point, drafting and annotations left out (the one Tab chose first). */
   pickModel?(p: Vec2): string | null;
   /** A drafted shape's geometry, for previews. */
@@ -126,13 +127,24 @@ export interface Step {
   rect?: string;
   /** The element under the cursor is lit while the step waits for one (Match properties' targets, decision 490). */
   hover?: boolean;
+  /** A step that takes the elements of links held apart (the tag tool's, decision 4491): its view offers and lights them; no other step does. */
+  linked?: boolean;
   /** A pick step that takes elements in a section or an elevation too, by their drawn lines (ALIGN), not in a plan only. */
   pickInViews?: boolean;
   /** A pick step that takes the element under the click in the 3D view by the ray (SUBTRACT's target and cutters), through `element`; with none under it, the click is a pick on the work plane as before. */
   elementsIn3d?: boolean;
+  /**
+   * A pick step that takes a drafted shape clicked in the 3D view on whatever plane it was drawn (a section's, a reference plane's,
+   * a plan's), lit under the cursor first, not only one on the work plane (SWEEP's path and profile, REVOLVE's; forum topic 613).
+   */
+  draftsIn3d?: boolean;
   /** A pick step whose point matters (SPLITELEMENT's cut): the cursor snaps as for a point, the marker shows, and `pickElement` / `pick` get the snapped point; the element is still the one under the raw cursor. */
   snap?: boolean;
-  /** A pick step on the drafted shapes' own curves (the constraint tools): the cursor is the pointer's own, no snap takes it to a centre far off the curve it is on. */
+  /**
+   * The cursor is the pointer's own, no snap moves it: a pick step on the drafted shapes' own curves (the constraint tools), where
+   * no snap takes it to a centre far off the curve it is on; or a point step whose point only says where (HATCH's click inside an
+   * area, forum topic 608: a Nearest snap took it onto the outline), which a click in any view gives as the pointer's own point.
+   */
   raw?: boolean;
   /**
    * A pick step that takes an element it wants before a drafted line under the point (Split element): a wall traced over an
@@ -160,7 +172,7 @@ export function pickUnder(step: Step, host: CadHost, p: Vec2): { element: string
   const model = canElement && step.elementsFirst ? host.pickModel?.(p) ?? null : null;
   const wanted = model && step.elementsFirst!(model) ? model : null;
   const hit = wanted ? null : host.pickDraft(p);
-  const element = wanted ?? (!hit && canElement ? host.pickAny(p) : null);
+  const element = wanted ?? (!hit && canElement ? host.pickAny(p, { linked: step.linked }) : null);
   if (element) return { element };
   return hit ? { hit } : null;
 }
@@ -931,10 +943,28 @@ export function frameArg(at: Vec2): { frame?: ViewFrame } {
 }
 
 function moveOrCopy(copy: boolean): Step | null | void | Promise<Step | null | void> {
+  // An edge, a corner or a line across a face picked in 3D: MOVE moves it, the faces round it following (docs/plan-studio-move-edges.md S3).
+  const sub = useSubPick.getState().picked;
+  if (!copy && in3dModel() && movable(sub) && subMoveHook.start) { void subMoveHook.start(sub); return null; }
   // In the 3D view, a move in 3D snapped to the bodies (docs/plan-3d-modelling.md, report #104): Move3D.tsx takes it.
   // A sketch's work plane open, or only drafted shapes selected: the plane's own move (decision 375).
   if (in3dModel()) return withSelection((ids) => { if (!draftsOnly(ids)) { beginMove3d(ids, copy); return null; } return moveOnPlane(copy, ids); });
   return withSelection((ids) => moveOnPlane(copy, ids));
+}
+
+/**
+ * MOVEEDGE / MOVEVERTEX (Rhino's MoveEdge, decision 4436): what is picked moved at once; else the selection filter opened with Edges
+ * and Vertices on, and the move begun as soon as one is picked.
+ */
+function moveSub(): null {
+  const sub = useSubPick.getState().picked;
+  if (movable(sub) && subMoveHook.start) { void subMoveHook.start(sub); return null; }
+  useUi.setState({ view: '3d', tool: null });
+  const f = useSubPick.getState().filter;
+  setSubFilter({ open: true, edges: true, vertices: true, faces: f.faces, boundaries: f.boundaries });
+  useSubPick.setState({ moveNext: true });
+  notify('Pick an edge, a vertex or a line across a face: it moves at once.');
+  return null;
 }
 
 /** Whether a move is the 3D view's own: in 3D, no sketch's work plane open. */
@@ -1468,6 +1498,8 @@ function hatch(byPoints = false): Step {
   };
   const step = (): Step => ({
     prompt: `Click inside an area [Draw/Units] [pattern ${useCad.getState().pattern}, scale ${fmt(useCad.getState().hatchScale)}, ${UNITS_WORD[useCad.getState().hatchUnits ?? '']} size: type a pattern name or a scale]`, want: 'point',
+    // Where the pointer is, not snapped (forum topic 608): a Nearest snap took a click inside a small circle onto its outline.
+    raw: true,
     hint: 'A click inside fills the outline round it, and the hatch follows that outline when it is edited · D draws the hatch by its points · U: its size on paper or real',
     point: async (p) => {
       const h = host(); if (!h) return null;
@@ -1605,6 +1637,7 @@ export const COMMANDS: CommandDef[] = [
   { names: ['POLYGON', 'POL'], label: 'Polygon', start: polygon },
   { names: ['MOVE', 'M', 'MV'], label: 'Move', start: () => moveOrCopy(false) },
   { names: ['COPY', 'CO', 'CP'], label: 'Copy', start: () => moveOrCopy(true) },
+  { names: ['MOVEEDGE', 'MOVEVERTEX'], label: 'Move edge or vertex', start: moveSub },
   { names: ['ROTATE', 'RO'], label: 'Rotate', start: () => rotate() },
   // The ribbon's Rotate: the same command, starting in the Reference flow (hinge, reference point, target point).
   { names: ['ROTATEREF'], label: 'Rotate', start: () => rotate('reference') },
@@ -1820,10 +1853,29 @@ const feed = serial(async (p: Vec2, typed: { length?: number; angle?: number } |
 /** A point clicked in a view (already snapped), or typed at its cursor (`typed`: the length and angle). How it was found, and whether Ctrl placed it free, is read now. */
 export const feedPoint = (p: Vec2, typed?: { length?: number; angle?: number }, snapped?: Vec2): Promise<void> => feed(p, typed, ctrlHeld, useCad.getState().aim, snapped, typed ? 0 : performance.now());
 
+/** The point a click gives a step: the pointer's own for a pick, a selection or a `raw` step (forum topic 608), else the aimed (snapped) one. */
+export const clickPoint = (step: Pick<Step, 'want' | 'raw'>, raw: Vec2, aimed: Vec2): Vec2 =>
+  step.want === 'pick' || step.want === 'select' || step.raw ? raw : aimed;
+
 /** An element clicked in the 3D view while a step takes elements (`element`): true when it took it. */
 export function feedElement(id: string): boolean {
   if (!useCad.getState().step?.element) return false;
   void serial(async () => { const step = useCad.getState().step; if (step?.element) await advance(step.element(id)); })();
+  return true;
+}
+
+/** A drafted shape clicked in the 3D view while a pick step takes one there (`draftsIn3d`): true when it took it. */
+export function feedPick(id: string): boolean {
+  const step = useCad.getState().step;
+  const n = useSession.getState().nodes.get(id);
+  const shape = n?.props.shape ? fromJson(n.props.shape as Record<string, unknown>) : null;
+  if (step?.want !== 'pick' || !step.pick || !shape) return false;
+  void serial(async () => {
+    const s = useCad.getState();
+    if (s.step?.want !== 'pick' || !s.step.pick) return;
+    log(answered(s));
+    await advance(s.step.pick({ id, shape }, { x: 0, y: 0 }));
+  })();
   return true;
 }
 

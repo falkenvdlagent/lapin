@@ -45,12 +45,12 @@ import { completeTool } from './tools';
 import { boxUv, boxUvSized, hasRelief, imageGrainUp, imageOf, imageTexture, orthophotos, orthoTexture, orthoUv, pictureOf, pictureUv, reliefOf, sizeOf, splitByFace, surfaceMaps, textureFor, textureOf, tileOf, whenImagesLoad, withRelief, type Face, type TextureKind } from './textures';
 import { edgesShown, lookOf } from './look';
 import { xrayLooks } from './xray';
-import { glassThrough, reflections, standardMaterial } from './materialLook';
+import { glassThrough, reflections, setRoomShare, standardMaterial, viewReflections } from './materialLook';
 import { DIAGRAM_BACKGROUND, DIAGRAM_EDGES, diagramLooks, flatTextures } from './diagram';
 import { setSilhouetteColour, silhouetteGeometry, SILHOUETTES } from './silhouettes';
 import { useDiagramSettings } from './diagramProject';
 import { memoryRatio, useGraphicsMemory } from './graphicsMemory';
-import { detailedVegetation, nightOf, Realism, sunColour, useCameraLook, useLiveLight, useRenderProfile, whiteBalanceKelvin } from './render3d';
+import { detailedVegetation, nightOf, Realism, skyLightShare, sunColour, useCameraLook, useLiveLight, useRenderProfile, whiteBalanceKelvin } from './render3d';
 import { skySettingsOf } from './skyScene';
 import { buildTraceScene, exposureFactor, resolutionOf, TraceMaterials, type TraceInput } from './pathTrace';
 import { encodePng, extensionOf, jpegComment, mimeOf, withJpegComment, type StillMeta } from './stillImage';
@@ -69,7 +69,7 @@ import { FrameSampler, jsHeapMb, setPerfSource, snapshotOf, usePerfStatus } from
 import { GpuTimer } from './perfProbe';
 import { PerformanceHud } from './PerformanceHud';
 import { glossySamples, ReflectionProbes, roomOfObject } from './probes3d';
-import { giActive, giBudget } from './roomLight';
+import { giActive, giBudget, nightJump } from './roomLight';
 import { RoomLight } from './roomLight3d';
 import { KeyPlan } from './KeyPlan';
 import { ViewCube3D } from './ViewCube3D';
@@ -136,6 +136,7 @@ import { resetTemporary, temporaryOn, useTemporary } from './temporary';
 import { place, placedBox } from '../engine/instances';
 import { fineShown, useFineBodies } from './fineBodies';
 import { disposeUnderlays, sameSources, underlayGroup, underlaySources, type UnderlayBatch } from './underlays3d';
+import { LinkedModelsLayer, linksKey, separateLinks, type LinkMeshes } from './linkedModels3d';
 import { PointCloudLayer, type Hierarchy, type Tile } from './pointClouds3d';
 import { SplatLayer, underlayLines, type SplatPage } from './splats3d';
 import { openCrop, startCalibrate } from '../modules/core/cloudCalibrate';
@@ -815,6 +816,8 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
   const vegAsked = useRef(new WeakSet<RenderItem>());
   /** The point clouds linked, streamed by the camera (pointClouds3d.ts). */
   const cloudLayer = useRef<PointCloudLayer | null>(null);
+  // Linked projects held apart (docs/plan-federation-chunks.md, S2): their sources' 3D, shared by every link of one.
+  const linkedLayer = useRef<LinkedModelsLayer | null>(null);
   /** The Gaussian splat clouds linked, drawn by Lapin's own renderer (splats3d.ts). */
   const splatLayer = useRef<SplatLayer | null>(null);
   const cloudKeyRef = useRef('[]');
@@ -891,6 +894,8 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
     if (!g) {
       for (const h of pickHandlers) if (h(nodeId ?? null, part)) return;
       const node = nodeId ? useSession.getState().nodes.get(nodeId) : undefined;
+      // An element of a link held apart (linkId#GlobalId): selected by its key, read-only, shown by Properties.
+      if (!node && nodeId && linkedLayer.current?.isKey(nodeId)) { pickByMods(nodeId, mods, currentNavStyle(), clickAddsNow()); return; }
       // A part its module selects on its own (a stair's railing, forum topic 102): owner#tag, as a grid's axis.
       const tag = node && part ? subSelectionTag(node, part) : null;
       pickByMods(node && pickable(node) ? (tag ? `${node.id}#${tag}` : node.id) : null, mods, currentNavStyle(), clickAddsNow());
@@ -929,8 +934,8 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
     rendererRef.current = renderer;
     // Help → About and reports read the graphics from this context rather than making one of their own (diagnostics.ts).
     setViewportGl(renderer.getContext());
-    // The room metals and glossy faces reflect (materialLook.ts), made once.
-    reflections(renderer);
+    // The room metals and glossy faces reflect (materialLook.ts): this renderer's own, the one the view's materials take.
+    viewReflections(renderer);
     el.appendChild(renderer.domElement);
     THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
     const s = new THREE.Scene();
@@ -1151,7 +1156,7 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
     /** The view's own pick at a point of the screen, set once picking is set up below (the camera api's probe). */
     let probeAt: CameraApi['probe'] | null = null;
     const api: CameraApi = {
-      probe: (x, y) => probeAt?.(x, y) ?? { hit: null, ray: { origin: [0, 0, 0], dir: [0, 0, -1] } },
+      probe: (x, y, o) => probeAt?.(x, y, o) ?? { hit: null, ray: { origin: [0, 0, 0], dir: [0, 0, -1] } },
       orbitTo: (part, animate = true) => flyTo({ ...pose(), ...part }, animate),
       lookAt: (p) => { const at = cam.position; flyTo(poseOf({ x: at.x, y: at.y, z: at.z }, p), false); },
       moveTo: (p) => { const cur = pose(); const dx = p.x - cam.position.x, dy = p.y - cam.position.y; flyTo({ ...cur, target: { x: cur.target.x + dx, y: cur.target.y + dy, z: cur.target.z } }, false); },
@@ -1374,10 +1379,15 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
       const spec = realism.spec;
       // After sunset (medium and realistic): the exposure opens, the sky's light fades, the lamps light the rooms (render3d.ts, nightOf).
       const night = dir ? nightOf((Math.asin(Math.max(-1, Math.min(1, dir[2]))) * 180) / Math.PI) : 0;
+      const nightBefore = realism.night;
       realism.setNight(night);
       realism.setSun(dir);
       probes.stale();
-      roomLight.stale();
+      // Day to night or back: the bounced light from nothing (kept, its second pass carried the day's light into the night).
+      if (nightJump(nightBefore, realism.night)) roomLight.restart(); else roomLight.stale();
+      // The soft room metals, glass and glossy faces reflect fades with the night, as the sky's light does (one uniform: no
+      // material changes).
+      setRoomShare(skyLightShare(realism.night, realism.gain));
       placeGround();
       fitted = '';
       // The diagram's light is neutral and even: a white fill from every side (a face turned from the sun is about three quarters as bright as a lit one), the sun a lesser share.
@@ -1489,6 +1499,9 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
       (window as unknown as { __lapinRedraw?: () => void }).__lapinRedraw = () => invalidate.current();
       // The renderer, for the probes that count a frame's draws by object (perf-3d-view.mjs PERF_PROBE).
       (window as unknown as { __lapinRenderer?: THREE.WebGLRenderer }).__lapinRenderer = renderer;
+      // The rooms' reflection probes and bounced light, for the checks that read their pictures and uniforms.
+      (window as unknown as { __lapinProbes?: ReflectionProbes }).__lapinProbes = probes;
+      (window as unknown as { __lapinRoomLight?: RoomLight }).__lapinRoomLight = roomLight;
     }
     merged.current = mergedLayer;
     // Help → About and the reports: what the view merges, what it draws alone and why, a frame's time (decision 2344).
@@ -1556,6 +1569,10 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
     s.userData.pointClouds = clouds;
     cloudLayer.current = clouds;
     clouds.sync(JSON.parse(cloudKeyRef.current));
+    const linked = new LinkedModelsLayer((id) => query<LinkMeshes>('link.meshes', { id }), () => invalidate.current());
+    s.add(linked.group);
+    linkedLayer.current = linked;
+    void linked.sync(separateLinks(useSession.getState().nodes));
     // Gaussian splats (docs/plan-gaussian-splats.md): the splat links drawn as splats, their Gaussians asked for page by page.
     const splats = new SplatLayer({
       status: (id) => query('pointcloud.status', { id }),
@@ -1979,6 +1996,8 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
     const bakes = new StillWork();
     let stillOwed = false;
     let bakedLast = false;
+    /** Whether the bounced light was baking at the last frame that baked (its end takes the reflections again). */
+    let giBakedLast = false;
     let appliedScale = 1;
     // The screen's density, lowered on a large window to what the graphics memory budget buys (graphicsMemory.ts), before the moving scale.
     const fullRatio = () => memoryRatio(window.devicePixelRatio, el.clientWidth, el.clientHeight, realism.profile, useGraphicsMemory.getState().mode);
@@ -2060,6 +2079,11 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
       if (bakeNow && !bakedLast) captureList = null;
       const baking = probes.on && !tracing && probes.step([eye.x, eye.y, eye.z], prepareCapture, !bakeNow);
       const giBaking = !tracing && roomLight.step([eye.x, eye.y, eye.z], giWanted, prepareBounce, !bakeNow);
+      // A reflection probe takes the room as it is lit now, its bounced light included; while that is baked again its old light
+      // is shown, so the probes baked meanwhile took the old one (the day's, at night): taken again once it is done.
+      const retake = bakeNow && giBakedLast && !giBaking && probes.on;
+      if (retake) probes.stale();
+      if (bakeNow) giBakedLast = giBaking;
       bakedLast = baking || giBaking;
       if (!traceFrame()) {
         const sm = perf;
@@ -2103,7 +2127,7 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
       }
       // More to bake: another frame, which is no change of the model (decision 3552: invalidate had the merged drawing compare
       // every element's state on each baking frame, 30 ms on the stress tower, and the shadows drawn again).
-      if (baking || giBaking) schedule();
+      if (baking || giBaking || retake) schedule();
       // A moving frame's time, from when it was asked for (or the last frame drawn, if later) to now: what the screen waited.
       const t1 = performance.now();
       frameAvg = frameAvg ? frameAvg * 0.9 + (t1 - t0) * 0.1 : t1 - t0;
@@ -2171,10 +2195,12 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
     const ray = new THREE.Raycaster();
     // What the ray meets first among the elements shown (decision 498: not those hidden, nor their hidden layers, nor what a
     // section box, a section or the storeys' cut takes away).
-    const pickAt = (keep: (h: THREE.Intersection) => boolean = () => true) => {
+    // withLinked: the links held apart too (a click's; their merged batches are not ray-cast while the pointer only moves).
+    const pickAt = (keep: (h: THREE.Intersection) => boolean = () => true, withLinked = false) => {
       const meshes: THREE.Object3D[] = [];
       for (const { object } of live.values()) if (object.visible) meshes.push(object);
       meshes.push(...layer.pickables());
+      if (withLinked) meshes.push(...(linkedLayer.current?.pickables() ?? []));
       // The reference planes' quads pick as elements (a click selects the plane) while no tool is on.
       const refPlanes = s.getObjectByName('ref-planes');
       if (refPlanes?.visible && !useUi.getState().tool) for (const c of refPlanes.children) if (c.userData.refPlane) meshes.push(c);
@@ -2187,7 +2213,8 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
       return ray.intersectObjects(meshes, true).find((h) => nodeOfHit(h) && seenHit(h, planes) && keep(h));
     };
     /** The element a hit is on: its own mesh's, or the instance's. */
-    const nodeOfHit = (h: THREE.Intersection | undefined) => (h ? (h.object.userData.nodeId as string | undefined) ?? layer.nodeOf(h) : undefined);
+    // A linked element held apart: its key, linkId#GlobalId (docs/plan-federation-chunks.md, S2b).
+    const nodeOfHit = (h: THREE.Intersection | undefined) => (h ? (h.object.userData.nodeId as string | undefined) ?? layer.nodeOf(h) ?? linkedLayer.current?.keyOf(h) ?? undefined : undefined);
     /** Every element the ray meets, nearest first, each once (with its nearest hit): what Tab cycles through (in-app report #223). */
     const hitsAt = (): THREE.Intersection[] => {
       const first = pickAt();
@@ -2213,10 +2240,12 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
       const r = renderer.domElement.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), cam);
     };
-    probeAt = (x, y) => {
+    probeAt = (x, y, o) => {
       rayAt(x, y);
-      // What a placement stands on: the ground, not a platform's unseen face laid over it (issue #306).
-      const h = pickAt((hit) => !hit.object.userData.over);
+      // What a placement stands on: the ground, not a platform's unseen face laid over it (issue #306); with skipAnnotations, the
+      // face under a line drawn on it (docs/plan-studio-move-edges.md S3).
+      const nodes = o?.skipAnnotations ? useSession.getState().nodes : null;
+      const h = pickAt((hit) => !hit.object.userData.over && !(nodes && nodes.get(nodeOfHit(hit) ?? '')?.type === 'IfcAnnotation'));
       const id = nodeOfHit(h);
       return { hit: h && id ? { nodeId: id, ...faceHit(h) } : null, ray: { origin: ray.ray.origin.toArray(), dir: ray.ray.direction.toArray() } };
     };
@@ -2241,7 +2270,7 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
     /** A click at a point of the canvas: what is under it (Tab's lit candidate, if any), handed to the view's click. */
     const clickAt = (x: number, y: number, mods: Mods) => {
       rayAt(x, y);
-      let hit = pickAt();
+      let hit = pickAt(undefined, !findTool(useUi.getState().tool)?.gesture);
       const lit = cycledId(usePickCycle.getState().cycle, CYCLE_3D, { x, y }, CYCLE_3D_TOL);
       if (lit) hit = hitsAt().find((h) => nodeOfHit(h) === lit) ?? hit;
       // A tool that does not take a platform (one for the terrain) gets what lies under the platform's unseen face (issue #306).
@@ -3124,6 +3153,8 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
       window.removeEventListener('blur', onWalkBlur);
       clouds.dispose();
       cloudLayer.current = null;
+      linked.dispose();
+      linkedLayer.current = null;
       splats.dispose();
       splatLayer.current = null;
       // The elements, the lights, the ground grid and the grid's axes.
@@ -3574,6 +3605,12 @@ function Viewport3DView({ onGl, antialias }: { onGl: (ev: 'failed' | 'lost' | 'r
     const g = scene.current?.getObjectByName('cad-underlays');
     if (g) { g.visible = dxf3d; invalidate.current(); }
   }, [dxf3d]);
+
+  // Linked projects held apart, placed again when a link changes (moved, shown, halftone, read again).
+  const linkedKey = linksKey(separateLinks(nodes));
+  useEffect(() => { void linkedLayer.current?.sync(separateLinks(useSession.getState().nodes)).then(() => linkedLayer.current?.highlight(useUi.getState().selected)); }, [linkedKey]);
+  // Their selected elements lit.
+  useEffect(() => { linkedLayer.current?.highlight(selected); }, [selected]);
 
   // The clouds as their links and the 3D view's graphics say (its Point clouds tab, its set's or its style's: the engine resolves them).
   const [cloudRows, setCloudRows] = useState<Record<string, ViewCloud>>({});

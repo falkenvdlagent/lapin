@@ -91,6 +91,14 @@ A circle that climbs, with a round rail along it.
 
    ![The part placed in the model: a spiral rail](shots/parts-shapes-spiral.webp)
 
+### Lofts: ruled surfaces, corner to corner
+
+A straight **Loft** runs each point of a profile straight to its own on the next. A side whose corners do not lie on one plane is a warped, ruled face (a hyperbolic paraboloid between two lines leaning across each other), and Lapin lays it in pieces as fine as every curve is made, so it follows the surface; flat sides stay as they are.
+
+- **Profiles matched**, under the loft's sketches, says how the profiles are lined up. **Corner to corner** joins corner 1 of each profile to corner 1 of the next, and so on, as they are drawn: every profile needs as many corners, drawn the same way round. Two equal polygons, the top one turned, make a ruled hyperboloid this way, and thin bands leaning across each other (a hyperbolic paraboloid, a roof of many bands) come out as drawn. **By length** makes the profiles' points meet at the same share of each outline's length, counted from where a line east of its middle crosses it, for profiles of different corners. **Auto**, the default, is corner to corner when every profile has as many corners drawn the same way round, and by length otherwise (and for a smooth loft through three profiles or more, so it stays its exact surface). A project saved by an older Lapin keeps its lofts as they were: they open set to **By length**.
+- A profile written in the part's definition (`profiles: [{points, plane, offset}]`) stands at the body's own offset plus its `offset`: its offset is from the body's, not from the part's origin. So is a profile sketch's.
+- The profiles go one after another along the loft. A loft whose profiles cross each other or fold back over one another is refused, and Lapin says at which profile, rather than building it open.
+
 ### A free-form body
 
 A cushion that stays as wide and deep as the part says, raised in the middle.
@@ -109,6 +117,10 @@ A cushion that stays as wide and deep as the part says, raised in the middle.
    ![The same cushion placed twice, one of them 1.6 m wide](shots/parts-shapes-free-wide.webp)
 
 The **Make a part** button on a SubD solid's card (Studio page) does the same from a body you already shaped in the model.
+
+### Round bodies: Sphere and Torus
+
+A bulb, a bauble, a wreath: **Sphere** and **Torus** in the editor's tools add a round body with no sketch. A sphere has its **Radius**; a torus its **Ring radius** (to the middle of its tube), its **Tube radius** and its **Axis** (upright: lying flat, or along x or y: standing). **Centre x**, **y** and **z** place it from the part's origin. Each number takes a length or a formula of the parameters (`=R`), and the body joins, cuts or intersects the others as any body does. Both are as fine as every other curve of the model, and closed.
 
 ## The Parts editor
 
@@ -131,11 +143,14 @@ The rest of the model fades and cannot be selected, but you can snap to it; **Sh
 | **Sketch** | A sketch on a plane of the part's origin, with an optional offset (a length or `=formula`). |
 | **Extrude**, **Revolve**, **Sweep**, **Loft** | A body from a sketch: along a depth (or both ways), around an axis by an angle, along a path sketch, or through several sketches. Each has **Operation**: **New**, **Join** (unite it with the body before it, or the one you choose), **Cut** (take it away from them) or **Intersect** (keep only what it shares with it). **Holes from inner outlines** turns every closed outline inside the body's own into a hole, also one drawn later. A body may have its own **Material**. |
 | **Fillet**, **Chamfer**, **Push/Pull**, **Shell**, **Mirror**, **Array** | Studio's 3D tools. In the Parts editor what they make is a **step of the part**, so every object of the part has it and it follows the parameters. |
+| **Sphere**, **Torus** | A round body with no sketch: its radius (a torus' ring and tube radii and axis) and its centre, each a length or `=formula`. See [Round bodies](#round-bodies-sphere-and-torus). |
 | **Panel from face**, **Vertical panel**, **Horizontal panel**, **Frontal panel** | Panels made from the faces of the driving body: see [Panels from a driving body](#panels-from-a-driving-body). |
 
-Depth, angle and offsets accept a value in the project's unit or a formula of the parameters.
+Depth, angle and offsets accept a value in the project's unit or a formula of the parameters, with or without the leading `=` (`=W / 2` and `W / 2` are the same); so do the corners of a part written by hand or by a script.
 
 **The same commands as in the model.** EXTRUDE, REVOLVE, SWEEP and LOFT, typed or from the Studio tab, ask in the Parts editor what they ask in the model, and make a body of the part. Open a sketch of the part, draw the closed profile, and run the command: pick the profile, then type the depth (or pick the axis, the path, the other sketches). The sketch is finished for you and the body added, in one undo step. With no sketch open, the command asks for one of the part's sketches by its name (**S1**, **S2**…). Type **NEW**, **J** (**Join**), **CUT** or **INT** (**Intersect**) at any prompt to choose the operation; it starts as New. A revolution may turn about the sketch's own **U** or **V** axis, a sweep run along another sketch of the part, and a loft go through the part's other sketches in order. The Booleans do the same to the part's bodies: click a body in the 3D view, then **SUBTRACT**, **UNION** or **INTERSECT** (or **BooleanDifference**, **BooleanUnion**, **BooleanIntersection**) makes it cut, join or intersect the body before it, as a solid does in the model. A body is the same size whichever way it was made.
+
+**One body from several.** A body that a later body intersects (a column's section turned one way and the other, the two kept only where they overlap) cannot simply be joined to the one before it: the intersection would then cut that one too. **UNION** on such a body adds a **Union** step of the part instead, after all the bodies are made, and the bodies come out as one closed body; more bodies united with the same one go into the same step. A union step names the bodies it unites, or all the part's bodies when it names none; the first one named keeps its material.
 
 ![The Parts editor: a profile drawn on the part's sketch, EXTRUDE on the command line with its New/Join/Cut/Intersect keywords](shots/parts-editor-commands.webp)
 
@@ -362,6 +377,21 @@ The **Parts editor** includes a **Sculptural & CNC** tool group for ornamental a
 - **Deform** (`Bend`, `Twist`, `Taper`) and **Flow** (`Flow along curve`): deform or wrap any sculptural body along a curve while preserving watertightness.
 - **Trace**: traces closed contours from a reference PNG directly into an editable part sketch.
 - **CNC**: checks 3-axis vertical (`-Z`) undercuts, tight internal corners, thin walls and stock waste; exports binary **STL**, **3MF** (millimetres, Z-up, G54 origin) and **16-bit PNG heightmaps**; splits oversized parts into bed-sized **tiles with alignment pin holes**; or **slices** a solid into 2.5D sheet layers as a nested **DXF**.
+
+## Light strings
+
+A string of bulbs along an eave, scallops along a fence, a garland round a tree: select a placed part (a bulb made with **Sphere**), then **Studio → Modify → Arrays ▾ → Light string**.
+
+![A garland spiralling up a tree and a string scalloped along a fence, with its cable](shots/light-strings-3d.webp)
+
+![The Light string dialog](shots/light-strings-dialog.webp)
+
+- **Line**: **Points clicked in a plan** (at the **Height of the points** above the part's level; Enter ends them), **Along a line clicked in a plan** (a line, polyline, arc, wall or 3D path: a 3D path's heights are kept, so a string climbs a gable), or **A spiral round an upright axis** (its centre, **Bottom height**, **Spiral height**, **Turns**, and a **Radius at the bottom** and **at the top**: a cone for a tree).
+- **Copies given by** their **Spacing** (measured along the string) or their **Count** (shared out from end to end).
+- **Sag between the points**: how far the string hangs at the middle of each span, as a real cable does (**A catenary**) or as **A parabola**. **Hooks every** hangs it from more points along each straight run: a fence's scallops between its posts.
+- **Cable radius**: a thin closed cable along the string, made again with it (0: none).
+
+The string is one undo step and stays one arrangement: the selected bulb is its first copy, and every copy is the same part, drawn as instances of its one body however many there are. Change it in **Properties → Array**, or move the path it follows: the copies go to their new places and keep their identities (and their GlobalIds in IFC). Several parts alternating along one string (red, gold, green, blue) are made by a script with `typeIds`.
 
 ## Where to go next
 

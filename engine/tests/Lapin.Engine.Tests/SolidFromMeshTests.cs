@@ -68,4 +68,94 @@ public class SolidFromMeshTests
         var ex = Record.Exception(() => SolidFromMesh.Build(v, t));
         Assert.Null(ex);
     }
+    /// <summary>
+    /// Forum topic 602 (a cabinet from Blender as a GLB): coplanar triangles lying over one another, as a modeller's boolean leaves
+    /// them, read once along the edge two of them share the same way, so the face's loops did not hold the triangles' surface and
+    /// its triangulation left part of the face out or bridged the opening beside it. A square frame round an opening, a slab
+    /// 0.2 thick, with one more triangle lying over its top's front strip: everything drawn lies on the file's triangles, and
+    /// all of the top is drawn.
+    /// </summary>
+    [Fact]
+    public void Triangles_lying_over_one_another_are_drawn_as_they_are_never_across_the_opening()
+    {
+        var v = new List<Vec3>();
+        var t = new List<(int, int, int)>();
+        Vec2[] outer = [new(0, 0), new(3, 0), new(3, 3), new(0, 3)], inner = [new(1, 1), new(2, 1), new(2, 2), new(1, 2)];
+        int At(Vec2 p, double z) { v.Add(new Vec3(p.X, p.Y, z)); return v.Count - 1; }
+        var (o0, o1, i0, i1) = (outer.Select(p => At(p, 0)).ToArray(), outer.Select(p => At(p, 0.2)).ToArray(), inner.Select(p => At(p, 0)).ToArray(), inner.Select(p => At(p, 0.2)).ToArray());
+        for (var k = 0; k < 4; k++)
+        {
+            var n = (k + 1) % 4;
+            t.Add((o1[k], o1[n], i1[n])); t.Add((o1[k], i1[n], i1[k]));     // the top, up
+            t.Add((o0[k], i0[n], o0[n])); t.Add((o0[k], i0[k], i0[n]));     // the bottom, down
+            t.Add((o0[k], o0[n], o1[n])); t.Add((o0[k], o1[n], o1[k]));     // the outside, out
+            t.Add((i0[k], i1[n], i0[n])); t.Add((i0[k], i1[k], i1[n]));     // the opening's sides, into it
+        }
+        // One more triangle on the top's front strip, over the frame's own: the front edge run twice the same way.
+        var m = At(new Vec2(1.5, 0.5), 0.2);
+        t.Add((o1[0], o1[1], m));
+        var s = SolidFromMesh.Build(v, t);
+        Assert.NotNull(s);
+        var mesh = Tessellator.Tessellate(s!);
+        Vec3 P(int i) => new(mesh.Positions[3 * i], mesh.Positions[3 * i + 1], mesh.Positions[3 * i + 2]);
+        bool OnInput(Vec3 q) => t.Any(x =>
+        {
+            var (a, b, c) = (v[x.Item1], v[x.Item2], v[x.Item3]);
+            var n = Vec3.Cross(b - a, c - a);
+            if (Math.Abs(Vec3.Dot(q - a, n.Normalized())) > 1e-5) return false;
+            double Side(Vec3 p0, Vec3 p1) => Vec3.Dot(Vec3.Cross(p1 - p0, q - p0), n);
+            return Side(a, b) >= -1e-9 && Side(b, c) >= -1e-9 && Side(c, a) >= -1e-9;
+        });
+        var top = 0.0;
+        for (var k = 0; k + 2 < mesh.Indices.Length; k += 3)
+        {
+            var (a, b, c) = (P(mesh.Indices[k]), P(mesh.Indices[k + 1]), P(mesh.Indices[k + 2]));
+            Assert.True(OnInput((a + b + c) * (1.0 / 3)), $"a triangle drawn off the file's surface, round {(a + b + c) * (1.0 / 3)}");
+            var n = Vec3.Cross(b - a, c - a);
+            if (n.Z > 0 && Math.Abs(a.Z - 0.2) < 1e-6) top += n.Length / 2;
+        }
+        // The top's frame (9 less the 1 m² opening) all drawn; the triangle over it drawn too.
+        Assert.True(top >= 8 - 1e-6, $"the top drawn is {top} m², the frame is 8 m²");
+    }
+
+    /// <summary>
+    /// A U-shaped prism (x 0–3, z 0–2, the notch x 1–2 down to z 0.5; y 0–1) whose two ends are fanned from their first corner, as an
+    /// exporter fans a concave n-gon: the fan folds back over the notch, some of its triangles facing in. Each end reads back as the
+    /// one flat U it is (docs/plan-studio-move-edges.md S3: read by facing, it was pieces of both ways lying over one another, and a
+    /// corner moved on it was refused as crossing itself).
+    /// </summary>
+    [Fact]
+    public void A_flat_side_fanned_from_a_corner_over_a_notch_reads_back_as_one_face_and_its_corners_move()
+    {
+        (double X, double Z)[] u = [(0, 0), (3, 0), (3, 2), (2, 2), (2, 0.5), (1, 0.5), (1, 2), (0, 2)];
+        var v = new List<Vec3>();
+        foreach (var (x, z) in u) v.Add(new Vec3(x, 0, z));
+        foreach (var (x, z) in u) v.Add(new Vec3(x, 1, z));
+        var n = u.Length;
+        var t = new List<(int, int, int)>();
+        // The end at y 0 faces −y: the outline as listed (x, z) runs counter-clockwise seen from −y. Fanned from corner 0.
+        for (var k = 1; k + 1 < n; k++) t.Add((0, k, k + 1));
+        // The end at y 1, the other way round, fanned from its corner 0 too.
+        for (var k = 1; k + 1 < n; k++) t.Add((n, n + k + 1, n + k));
+        // The sides, a quad each.
+        for (var k = 0; k < n; k++)
+        {
+            int a = k, b = (k + 1) % n;
+            t.Add((a, b + n, b)); t.Add((a, a + n, b + n));
+        }
+        // Folded: some fan triangles face in.
+        Assert.Contains(t.Take(n - 2), x => Vec3.Cross(v[x.Item2] - v[x.Item1], v[x.Item3] - v[x.Item1]).Y > 0);
+        var s = SolidFromMesh.Build(v, t);
+        Assert.NotNull(s);
+        Assert.Equal(0, Measure.OpenEdges(s!));
+        Assert.Equal(4.5, Measure.Volume(s!), 9);
+        // The two U ends and the eight sides.
+        Assert.Equal(10, s!.Faces.Length);
+        Assert.Equal(2, s.Faces.Count(f => f.Outer.Length == 8 && Math.Abs(Math.Abs(f.Normal.Y) - 1) < 1e-9));
+        // A corner of the end lowered: the bottom folds at its ear, the end and the west side stay flat.
+        var moved = SubMove.Apply(s, [new Vec3(0, 0, 0)], new Vec3(0, 0, -0.2));
+        Assert.Null(moved.Refused);
+        Assert.Equal(0, Measure.OpenEdges(moved.Solid!));
+        Assert.Equal(11, moved.Solid!.Faces.Length);
+    }
 }
