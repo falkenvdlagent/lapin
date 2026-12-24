@@ -15,6 +15,7 @@ import { confirmAction } from '../../shell/prompts';
 import {
   Boxes, PackagePlus, PackageCheck, PackageMinus, PencilRuler, ArrowUpDown, ArrowUpToLine, ArrowRightToLine, Eraser, Keyboard, Rainbow, Ruler, Spline, CopyPlus, CornerUpRight, Slash, Redo2, ScanEye, SquarePen, CircleCheckBig, Circle, Hexagon, RectangleHorizontal, Blocks, Box, BrickWall, CircleDot, Cone, Container, Cylinder, Eye, FlipHorizontal2, Frame, Grid3x3, Layers2, Move3d, Octagon, PackageOpen, PenTool, Pyramid,
   ClipboardList, MousePointer2, MousePointerClick, RefreshCcw, Rotate3d, ScanSearch, RotateCw, Scissors, Slice, SquareMinus, SquarePlus, SquareRoundCorner, SquareSplitHorizontal, SquareSquare, SquareStack, Torus, TriangleRight, Unlink, Waypoints,
+  Lightbulb,
 } from 'lucide-react';
 import type { Grip, LapinModule, PlaceEntry, RefLine, RibbonGroupDef, ToolDef, ToolInput } from '../../platform/module';
 import type { NodeDto } from '../../engine/protocol';
@@ -40,8 +41,11 @@ import { PartFlex3D, PartParamsPanel, PublishedParamsSection } from './PartParam
 import { PartsEditorBar } from './PartsEditorBar';
 import { addStep, editedPlacedPart, stepRequest } from './partStepCalls';
 import { panelTools } from './panelTools';
+import { lightStringSelection } from './lightStringTool';
 import { faceDrag, faceOrRegion, regionDrag } from './directTools';
 import { SubPick3D } from './SubPick3D';
+import { SubMove3D } from './SubMove3D';
+import { SubGizmo3D } from './SubGizmo3D';
 import { setFilter } from '../../viewport/subPick';
 import { registerPartsCatalog } from './parts/PartsCatalog';
 import { PartSketch3D } from './PartSketchEdit';
@@ -54,6 +58,7 @@ import { Board3D } from './Board3D';
 import { SubDCard } from './SubDCard';
 import { SubDEdit3D } from './SubDEdit3D';
 import { SweepPath3D, followMeTool, path3dTool } from './followMe';
+import { EdgePick3D } from './edgePick3d';
 import { Path3D } from '../../viewport/Path3D';
 import { enterCage, registerSubDEditMode } from './subdStore';
 import { isSubD } from './subdModel';
@@ -297,11 +302,11 @@ function sweep(): Step | null | Promise<Step | null> {
   const length = (key: string, prompt: string, path: { id: string }): Step => ({ prompt, want: 'none', value: (v) => { shape[key] = v; return pickProfile(path); } });
   const extras = () => Object.entries(shape).map(([k, v]) => `${k} ${k === 'rise' ? lengthText(v) : v}`).join(', ');
   const pickProfile = (path: { id: string }): Step => ({
-    prompt: `Pick the closed profile [Centre/Right/Left/Outside/Inside: ${place}; gap ${lengthText(gap)}; End profile${endId ? ' ✓' : ''}; RAil${railId ? ' ✓' : ''}; TWist/SCale/RIse/TUrns${extras() ? ': ' + extras() : ''}]`, want: 'pick',
+    prompt: `Pick the closed profile [Centre/Right/Left/Outside/Inside: ${place}; gap ${lengthText(gap)}; End profile${endId ? ' ✓' : ''}; RAil${railId ? ' ✓' : ''}; TWist/SCale/RIse/TUrns${extras() ? ': ' + extras() : ''}]`, want: 'pick', draftsIn3d: true,
     keywords: {
       ...Object.fromEntries(Object.entries(PLACES).map(([k, v]) => [k, () => { place = v; return pickProfile(path); }])),
-      E: () => ({ prompt: 'Pick the profile it ends with', want: 'pick', pick: (h) => { endId = h.id; railId = null; return pickProfile(path); } }),
-      RA: () => ({ prompt: 'Pick the second rail', want: 'pick', pick: (h) => { railId = h.id; endId = null; return pickProfile(path); } }),
+      E: () => ({ prompt: 'Pick the profile it ends with', want: 'pick', draftsIn3d: true, pick: (h) => { endId = h.id; railId = null; return pickProfile(path); } }),
+      RA: () => ({ prompt: 'Pick the second rail', want: 'pick', draftsIn3d: true, pick: (h) => { railId = h.id; endId = null; return pickProfile(path); } }),
       TW: () => number('twist', 'Twist by the end of the path (°)', path),
       SC: () => number('scaleEnd', 'Scale at the end (1: as drawn)', path),
       RI: () => length('rise', `Rise by the end of the path (${unitName()})`, path),
@@ -311,13 +316,14 @@ function sweep(): Step | null | Promise<Step | null> {
     pick: (profile) => run(path, profile),
   });
   // Edges of other elements clicked in 3D (decision 3803): the sweep follows them, or Copy sweeps along a 3D path of its own.
-  return { prompt: 'Pick the path (a line, polyline, arc or circle) [Edges: of an element, in 3D]', want: 'pick', keywords: { E: () => sweepAlongEdges(selectMade), EDGES: () => sweepAlongEdges(selectMade) }, pick: (path) => pickProfile(path) };
+  return { prompt: 'Pick the path (a line, polyline, arc or circle) [Edges: of an element, in 3D]', want: 'pick', draftsIn3d: true, keywords: { E: () => sweepAlongEdges(selectMade), EDGES: () => sweepAlongEdges(selectMade) }, pick: (path) => pickProfile(path) };
 }
 
 /**
  * LOFT: through the closed shapes selected, in the order they were selected (each on its own view: a plan of
  * another level, a section further on); a shape selected with the role rail bends it as a guide. Enter lofts
- * straight from one profile to the next, Smooth on a curve through them; Corners toggles matching corner i to corner i as drawn.
+ * straight from one profile to the next, Smooth on a curve through them; Corners and Length choose how the profiles are lined up (corner i to corner i as drawn, or by length;
+ * neither: corner to corner when every profile has as many corners, decision 4354).
  */
 function loft(): Step | null | Promise<Step | null> {
   const where = solidWhere();
@@ -327,12 +333,16 @@ function loft(): Step | null | Promise<Step | null> {
   const rail = sel.find((id) => nodes.get(id)?.props.role === 'rail');
   const ids = sel.filter((id) => id !== rail);
   if (ids.length < 2) { cadLog('Select two closed shapes at least, one on each view (a plan of each level, or sections), in order; a line with the role rail bends it; then LOFT.'); return null; }
-  let byIndex = false;
-  const run = (smooth: boolean) => execute('studio.loft', { profileId: ids[0], profileIds: ids, ...(rail ? { railId: rail } : {}), ...(smooth ? { smooth: true } : {}), ...(byIndex ? { match: 'index' } : {}) })
-    .then((r) => { if (r) selectMade(r); if (r) cadLog(`Lofted through ${ids.length} profiles${rail ? ' along the guide' : ''}${smooth ? ', smooth' : ''}${byIndex ? ', corner to corner' : ''}.`); return null; });
+  let match: 'index' | 'length' | null = null;
+  const run = (smooth: boolean) => execute('studio.loft', { profileId: ids[0], profileIds: ids, ...(rail ? { railId: rail } : {}), ...(smooth ? { smooth: true } : {}), ...(match ? { match } : {}) })
+    .then((r) => { if (r) selectMade(r); if (r) cadLog(`Lofted through ${ids.length} profiles${rail ? ' along the guide' : ''}${smooth ? ', smooth' : ''}${match === 'index' ? ', corner to corner' : match === 'length' ? ', by length' : ''}.`); return null; });
   const step = (): Step => ({
-    prompt: `Loft through ${ids.length} profiles${rail ? ' along the guide' : ''} [Smooth/Corners${byIndex ? ' ✓' : ''}] <straight>`, want: 'none',
-    keywords: { S: () => run(true), C: () => { byIndex = !byIndex; return step(); } }, enter: () => run(false),
+    prompt: `Loft through ${ids.length} profiles${rail ? ' along the guide' : ''} [Smooth/Corners${match === 'index' ? ' ✓' : ''}/Length${match === 'length' ? ' ✓' : ''}] <straight>`, want: 'none',
+    keywords: {
+      S: () => run(true),
+      C: () => { match = match === 'index' ? null : 'index'; return step(); },
+      L: () => { match = match === 'length' ? null : 'length'; return step(); },
+    }, enter: () => run(false),
   });
   return step();
 }
@@ -343,9 +353,9 @@ function revolve(): Step | Promise<Step | null> {
   const where = solidWhere();
   if (where.kind === 'part') return revolveInPart(where);
   return {
-    prompt: 'Pick the closed profile', want: 'pick',
+    prompt: 'Pick the closed profile', want: 'pick', draftsIn3d: true,
     pick: (profile) => ({
-      prompt: 'Pick the axis (a line)', want: 'pick',
+      prompt: 'Pick the axis (a line)', want: 'pick', draftsIn3d: true,
       pick: (axis) => ({
         prompt: 'Angle (degrees) <360>', want: 'none',
         scalar: async (a) => { selectMade(await execute('studio.revolve', { profileId: profile.id, axisId: axis.id, angle: a })); return null; },
@@ -473,7 +483,7 @@ const selectFilter: ToolDef = {
   run: () => {
     useUi.setState({ view: '3d', tool: null });
     setFilter({ open: true });
-    notify('Faces, edges and boundaries: switch a mode on in the bar over the 3D view, then click what lights up.');
+    notify('Faces, edges, vertices and boundaries: switch a mode on in the bar over the 3D view, then click what lights up.');
   },
 };
 
@@ -741,6 +751,9 @@ const solidsAndOthers = (): { solids: string[]; others: string[] } => {
     others: selected.filter((id) => { const n = nodes.get(id); return !!n && !isSolid(n) && (!!n.storeyId || n.type === 'IfcGroup') && n.props.predefinedType !== 'DRAFT'; }),
   };
 };
+
+/** Copies of a placed part hung along a line: a light string (the Christmas model's gap 3; lightStringTool.ts). */
+const lightStringTool: ToolDef = { id: 'studio.lightString', label: 'Light string', icon: Lightbulb, run: () => void lightStringSelection() };
 
 const array: ToolDef = {
   id: 'studio.array', label: 'Array', icon: Grid3x3,
@@ -1015,7 +1028,7 @@ const studio: LapinModule = {
         label: 'Modify',
         tools: [pushPull, dme, pulldownTool('studio.more.round', 'Fillet', roundTool('fillet').icon, [roundTool('fillet'), roundTool('chamfer')]), shell],
         small: [upTo, selectFilter, pulldownTool('studio.more.splitSlice', splitTool('split').label, splitTool('split').icon, [splitTool('split'), splitTool('slice')]), makeSolid,
-          pulldownTool('studio.more.arrays', 'Arrays', Grid3x3, [array, polarArray]),
+          pulldownTool('studio.more.arrays', 'Arrays', Grid3x3, [array, polarArray, lightStringTool]),
           pulldownTool('studio.more.transform', 'Move, rotate, mirror', Move3d, [move3d, rotate3d, mirror3d])],
       },
       {
@@ -1055,7 +1068,7 @@ const studio: LapinModule = {
   overlays: [SketchChip, SketchBar2D],
   planOverlays: [ConstraintOverlay],
   drawingOverlays: [ConstraintOverlay],
-  overlays3d: [SubPick3D, PartPlane3D, PartFlex3D, PartSketch3D, Board3D, SubDEdit3D, Path3D, SweepPath3D],
+  overlays3d: [SubPick3D, SubMove3D, SubGizmo3D, PartPlane3D, PartFlex3D, PartSketch3D, Board3D, SubDEdit3D, Path3D, SweepPath3D, EdgePick3D],
   // The 3D view's gizmo (in-app idea #322, forum topic 541): a Studio solid turns about any axis and scales, each a step of
   // its own (`rotate`, `scale`; given in the model, `world`), all the selected solids in the one step.
   gizmo3d: {

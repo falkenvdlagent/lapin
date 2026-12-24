@@ -261,7 +261,14 @@ public static class DraftingResources
     static bool InUse(IModelView m, string id) =>
         m.Entities.Any(e => e.Id != id && e.Attrs.ToJsonString().Contains($"\"{id}\"", StringComparison.Ordinal)) || m.RelationsOf(id).Any()
         // A material named by its name (a door's frame, a sill, a curtain wall's glass) is in use too.
-        || m.Get(id) is { } mat && m.Entities.Any(e => e.Id != id && e.Attrs.ToJsonString().Contains(mat.Name, StringComparison.OrdinalIgnoreCase) && Names(e.Attrs, false, mat.Name));
+        || m.Get(id) is { } mat && m.Entities.Any(e => e.Id != id && NamesMaterial(e.Attrs, mat.Name));
+
+    /// <summary>
+    /// Whether an entity's attributes name a material by <paramref name="name"/> under a material key: a door type's frame, a window's
+    /// glass, a curtain wall's panel. It walks the decoded values: the attributes' JSON text escapes a name such as Béton, so
+    /// searching it for the name would miss it.
+    /// </summary>
+    public static bool NamesMaterial(JsonObject attrs, string name) => Names(attrs, false, name);
 
     /// <summary>Whether a JSON tree names a material by <paramref name="name"/> under a material key.</summary>
     static bool Names(JsonNode node, bool named, string name) => node switch
@@ -287,6 +294,25 @@ public static class DraftingResources
             try { Joins.Auto(ctx, paths, e.Id); }
             catch (CommandException) { }
         }
+    }
+
+    /// <summary>
+    /// What <c>material.create</c> makes of <paramref name="args"/> for the material <paramref name="kept"/>, which a notebook's re-run
+    /// keeps (a kept type names it): a new material of the name, with the kept one's id. Nothing an earlier run gave it stays unless
+    /// the call gives it again, and an image only its maps used goes with them when <paramref name="mayDrop"/> lets it (one the cells
+    /// made, not one the project had apart from them, which the material's deletion would have left too).
+    /// </summary>
+    public static Entity Remake(ICommandContext ctx, Entity kept, string name, JsonObject args, Func<string, bool> mayDrop)
+    {
+        var fresh = Materials.Fresh(kept.Id, name, (string?)args["color"]);
+        var rest = (JsonObject)args.DeepClone();
+        rest.Remove("name");
+        var made = rest.Count > 0 ? Updated(ctx, fresh, rest) : fresh;
+        ctx.Replace(made);
+        foreach (var key in Images.MaterialKeys)
+            if (kept.Str(key) is { } had && mayDrop(had) && !Images.MaterialKeys.Any(k => made.Str(k) == had)) Images.DropIfUnused(ctx, had, kept.Id);
+        if (MaterialGraphics.JoinsOf(kept) != MaterialGraphics.JoinsOf(made)) Rejoin(ctx, made.Id, MaterialGraphics.JoinsOf(made));
+        return made;
     }
 
     /// <summary>The material's attribute saying which way the grain runs in its own image (decision 2881).</summary>

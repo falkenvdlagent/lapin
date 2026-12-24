@@ -194,6 +194,8 @@ public sealed class ArchitectureModule : ILapinModule, IViewAnnotations
         r.Service<Lapin.Platform.Coordination.IOpeningVoids>(new ArchitectureVoids());
         // The openings' boxes a dimension across one reads its height from (report #92, decision 338).
         r.Service<IWallOpenings>(new ArchitectureWallOpenings());
+        // The rooms' finished outlines a room's strings may be measured to, and the rooms a finish's change touches (forum topic 620).
+        r.Service<IRoomFinishFaces>(new RoomFinishFaces());
         // Openings made from the clash report round an MEP element (decision 293).
         r.Service<Lapin.Platform.Coordination.IOpeningMaker>(new OpeningMaker());
         // A free solid classed a door or window made a real one in the wall it stands in (decision 1401; in-app idea #232).
@@ -1089,6 +1091,7 @@ public sealed class ArchitectureModule : ILapinModule, IViewAnnotations
         // A roof over the outline drawn (the wall line, at the top of its storey), in a style (default: the catalogue's first).
         r.Command("addRoof", "Roof", (ctx, a) =>
         {
+            // catalogue storeyId: The storey whose walls the roof covers. Its wall plate stands on that storey's top (its elevation plus its height, 3 m when the height is unset), not on its elevation: put a roof on the top floor (not on the level above it), set that storey's height to the gap to the next, and raise or lower the roof from there with its eaveOffset (architecture.updateRoof, attrs).
             var storeyId = (string?)a["storeyId"] ?? Spatial.Storeys(ctx.Model).FirstOrDefault()?.Id ?? throw new CommandException("The project has no storey.");
             var (contour, arcs) = Slabs.OutlineArg(a["arcs"], Points(a), null, "A roof");
             // A project's own style (decision 233) over the catalogue's first, or one of the catalogue's.
@@ -1309,16 +1312,37 @@ public sealed class ArchitectureModule : ILapinModule, IViewAnnotations
         // An opening alone in a wall, nothing filling it (decision 247): {wallId, x, y | along, width?, height?, sill?, shape?, rise?};
         // its head (decision 253) "rect", "segmental", "elliptical", "pointed" (two arcs meeting at the apex, decision 4369), "round"
         // (a semicircle), "radiused" (rise: the corner radius) or "circle".
-        // Of its own outline (audit S4): {wallId, profile: [[along, up]…] (along the wall from its start, up from its base, as an
-        // elevation reads it), arcs?}: its bounds its place and size, the outline cut through the wall.
+        // Of its own outline (audit S4): {wallId, profile: [[x, y]…], arcs?, profileIn?}: its bounds its place and size, the outline cut
+        // through the wall (the Trei Ierarhi finding 10, decision 4456).
         r.Command("addWallOpening", "Opening", (ctx, a) =>
         {
+            // catalogue profile: The opening's own outline, [[x, y]…] in metres, its corners in order. With profileIn "wall" (the default) x is along the wall from its start and y up from its base, as an elevation reads it; with profileIn "opening" x is across from the opening's middle (the along given) and y up from its sill (the sill given), as the opening stores it and gives it back.
+            // catalogue profileIn: "wall" (the default) or "opening": what the profile's corners are measured from (see profile); with "opening", along (or x, y) and sill place it.
+            // catalogue returns: {id, along, sill, width, height, profile} for an opening of its own outline (its profile relative to the opening, as stored), else {id}
             var wall = Spatial.Require(ctx.Model, (string?)a["wallId"], IfcClass.Wall);
             if (a["profile"] is JsonArray profile)
             {
                 if (PathCurve.Of(wall).IsArc) throw new CommandException("An opening of its own outline goes in a straight wall.");
                 var pts = Args.StoredPoints(profile);
-                return new JsonObject { ["id"] = Openings.AddOutlined(ctx, wall, pts, ArcOutline.RisesArg(a["arcs"], pts.Count)).Id };
+                switch ((string?)a["profileIn"] ?? "wall")
+                {
+                    case "wall": break;
+                    case "opening":
+                    {
+                        var at = Json.Number(a["along"]) ?? (a["x"] != null || a["y"] != null ? Openings.AlongOf(wall, new Vec2(Json.Number(a["x"]) ?? 0, Json.Number(a["y"]) ?? 0))
+                            : throw new CommandException("An outline measured from the opening needs where the opening stands: along (or x, y), and its sill."));
+                        var sill = Json.Number(a["sill"]) ?? 0;
+                        pts = [.. pts.Select(p => new Vec2(p.X + at, p.Y + sill))];
+                        break;
+                    }
+                    default: throw new CommandException("An outline's profileIn is \"wall\" (along the wall from its start, up from its base) or \"opening\" (across from the opening's middle, up from its sill).");
+                }
+                var made = Openings.AddOutlined(ctx, wall, pts, ArcOutline.RisesArg(a["arcs"], pts.Count));
+                return new JsonObject
+                {
+                    ["id"] = made.Id, ["along"] = made.Num("along"), ["sill"] = made.Num("sill"), ["width"] = made.Num("width"), ["height"] = made.Num("height"),
+                    ["profile"] = made.Attrs["profile"]?.DeepClone(),
+                };
             }
             var along = Json.Number(a["along"]) ?? Openings.AlongOf(wall, new Vec2(Json.Number(a["x"]) ?? 0, Json.Number(a["y"]) ?? 0));
             // sillFrom (forum topic 192): "structural" | "finished", else the project's default.
@@ -2641,6 +2665,46 @@ sealed class VoidShapes : IVoidShapes
             IfcClass.Slab => Slabs.OpeningSolid(m, host, opening),
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// A wall opening's void for IFC (forum topic 612, first patched by Trauma): everything the opening cuts the wall with
+    /// (<see cref="Openings.AllCutters"/>: its box, its reveals, sills and rebates), less what the wall keeps of its native cut
+    /// body. The wall's body written uncut less this is then exactly its native body, whatever kept a part whole there (a
+    /// lintel or a downstand over the opening, a part the cutters reach but do not cut) and whatever its shape (straight,
+    /// curved, leaning, of varying thickness); overlapping openings each keep their own. Without the boolean library, or when a
+    /// boolean fails or leaves nothing, the opening's box (<see cref="Shape"/>), with the problem said.
+    /// </summary>
+    public Solid? ExportShape(Entity opening, IModelView m, IServices services, ElementGeometry? hostCut, ICollection<string>? problems = null)
+    {
+        var plain = Shape(opening, m);
+        if (plain == null || m.RelatingOf(opening.Id, IfcClass.RelVoidsElement) is not { Class: IfcClass.Wall } wall) return plain;
+        if (services.Get<ISolidBooleans>() is not { } ops)
+        {
+            problems?.Add($"„{opening.Name}” in „{wall.Name}”: written as its nominal box (the boolean library, manifold, is missing here).");
+            return plain;
+        }
+        if (hostCut is not { Parts.Count: > 0 }) return plain;
+        try
+        {
+            var cutters = Openings.AllCutters(m, wall, Openings.Place(m, opening));
+            if (cutters.Count == 0) return plain;
+            var whole = cutters.Count == 1 ? cutters[0] : ops.Union(cutters, "opening");
+            if (whole == null || Measure.Bounds(whole) is not { } reach) return Fallback("its cutters' union is empty");
+            // What the wall keeps where the cutters reach: its cut parts there.
+            var (lo, hi) = reach;
+            var kept = hostCut.Parts.Where(p => Measure.Bounds(p.Solid) is { } q
+                && q.Min.X < hi.X && q.Max.X > lo.X && q.Min.Y < hi.Y && q.Max.Y > lo.Y && q.Min.Z < hi.Z && q.Max.Z > lo.Z).Select(p => p.Solid).ToList();
+            var body = kept.Count == 0 ? whole : ops.Difference(whole, kept, "opening");
+            return body != null && Measure.Volume(body) > 1e-12 ? body : Fallback("nothing is left of it once the wall's body is kept");
+        }
+        catch (InvalidOperationException ex) { return Fallback(ex.Message); }
+
+        Solid? Fallback(string why)
+        {
+            problems?.Add($"„{opening.Name}” in „{wall.Name}”: written as its nominal box ({why}).");
+            return plain;
+        }
     }
 
     /// <summary>The openings of the walls along a wall that pass through it (forum topic 64), each its box through this wall.</summary>

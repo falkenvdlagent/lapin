@@ -588,6 +588,8 @@ public sealed partial class EngineDispatcher(Session session, ProjectFiles files
     public Action<JsonObject>? Progress { get; set; }
 
     readonly object _progressLock = new();
+    // The reader of linked projects held apart (docs/plan-federation-chunks.md, S2), in this session's catalogue and product.
+    readonly bool _linkedReady = HotLinks.Install(session);
     string? _progressStage;
     long _progressAt;
 
@@ -839,6 +841,9 @@ public sealed partial class EngineDispatcher(Session session, ProjectFiles files
         AtomicFile.Write(path, bytes);
         return new JsonObject { ["path"] = path, ["bytes"] = bytes.Length };
     }
+
+    /// <summary>The most memory <c>doc.undoLimit</c> lets the undo history hold, in MB (a terabyte: past it, no limit is meant).</summary>
+    public const double MaxUndoBudgetMb = 1 << 20;
 
     /// <summary>
     /// What a guest may call (null), else why not. A list of what is let
@@ -1095,6 +1100,14 @@ public sealed partial class EngineDispatcher(Session session, ProjectFiles files
             case "doc.execute":
             {
                 var command = (string?)p["command"] ?? throw new CommandException("The command is missing.");
+                // A Lapin link held apart made native (docs/plan-federation-chunks.md, S2): its source imported under its seed, one step.
+                if (command == "link.convert" && session.Model.Get((string?)p["args"]?["id"] ?? "") is { Class: Links.Class } held && LinkedModels.IsSeparate(held))
+                {
+                    var source = LinkedModels.Of(held, session.Path) ?? throw new CommandException("This link's project cannot be found: choose it again before converting it.");
+                    var bytes = LinkedModels.BytesOf(held, session.Path) ?? throw new CommandException("This link's project cannot be read here: choose it again before converting it.");
+                    var converted = HotLinks.ConvertSeparate(session, held, bytes, out var convertedDiff);
+                    return (new JsonObject { ["converted"] = converted.Elements, ["hash"] = source.Hash }, convertedDiff);
+                }
                 var diff = session.Execute(command, p["args"] as JsonObject ?? [], out var result);
                 return (result?.DeepClone(), diff);
             }
@@ -1126,10 +1139,19 @@ public sealed partial class EngineDispatcher(Session session, ProjectFiles files
             case "doc.redo": return (null, session.Redo(session.Author, StepCount()));
             // The caller's own undo and redo steps by name, most recent first ({max}, default 100): {undo: [{label, at}], redo, undoCount, redoCount, limit}.
             case "doc.history": return (UndoHistory(), null);
-            // How many steps undo keeps (Preferences → General → Undo; 0: every one, the default): {limit} sets it; the host's alone.
+            // How many steps undo keeps (Preferences → General → Undo; 0: every one, the default): {limit} sets it; and the memory
+            // they may hold, {budgetMb} (decision 4347: 64 MB by default, 0 for no limit); the host's alone. Both are answered.
             case "doc.undoLimit":
-                if (p["limit"] is JsonValue lv) session.History.Limit = lv.TryGetValue<int>(out var limit) && limit >= 0 ? limit : throw new CommandException("The limit is a whole number of steps, 0 for none.");
-                return (new JsonObject { ["limit"] = session.History.Limit }, null);
+            {
+                var limit = 0;
+                if (p["limit"] is JsonValue lv && !(lv.TryGetValue<int>(out limit) && limit >= 0)) throw new CommandException("The limit is a whole number of steps, 0 for none.");
+                var budget = Json.Number(p["budgetMb"]);
+                if (p["budgetMb"] != null && !(budget is { } b && b >= 0 && b <= MaxUndoBudgetMb && !double.IsNaN(b)))
+                    throw new CommandException($"The undo history's memory is a number of megabytes up to {MaxUndoBudgetMb}, 0 for no limit.");
+                if (p["limit"] is JsonValue) session.History.Limit = limit;
+                if (budget is { } megabytes) session.History.ByteBudget = (long)Math.Round(megabytes * (1 << 20));
+                return (new JsonObject { ["limit"] = session.History.Limit, ["budgetMb"] = session.History.ByteBudget / (double)(1 << 20) }, null);
+            }
             case "doc.query":
                 return (session.Query((string?)p["name"] ?? throw new CommandException("The query is missing."), p["args"] as JsonObject ?? [])?.DeepClone(), null);
             case "view.caps": return (session.Caps(ClipPlanes(p["planes"]), drawing: (string?)p["style"] == "drawing", scale: Json.Number(p["scale"]) is { } sc && sc > 0 ? sc : 50, layers: ViewStyles.LayersOf(p["layers"]), fine: p["fine"] is JsonValue fv && fv.TryGetValue<bool>(out var fb) && fb,
@@ -1707,8 +1729,15 @@ public sealed partial class EngineDispatcher(Session session, ProjectFiles files
                 ReportProgress("Reading the project", 0, 0);
                 var (bytes, name, path, _) = IfcBytes(p);
                 // Its height (forum topic 394, decision 1221): its altitude kept unless asked otherwise (`elevation: "fixed"` with `z`).
-                var r = HotLinks.Link(session, bytes, name, path, new HotLinks.Placing(Json.Number(p["x"]) ?? 0, Json.Number(p["y"]) ?? 0, Json.Number(p["rotation"]) ?? 0, (bool?)p["mirror"] ?? false,
-                    Json.Number(p["z"]) ?? 0, HotLinks.Placing.ModeOf((string?)p["elevation"]) ?? (p["z"] != null ? HotLinks.Placing.Fixed : HotLinks.Placing.Absolute)), out var linked);
+                var placing = new HotLinks.Placing(Json.Number(p["x"]) ?? 0, Json.Number(p["y"]) ?? 0, Json.Number(p["rotation"]) ?? 0, (bool?)p["mirror"] ?? false,
+                    Json.Number(p["z"]) ?? 0, HotLinks.Placing.ModeOf((string?)p["elevation"]) ?? (p["z"] != null ? HotLinks.Placing.Fixed : HotLinks.Placing.Absolute));
+                // Held apart, never in the project's entities or undo (docs/plan-federation-chunks.md, S2; decision 4376): asked for until S2c.
+                if ((bool?)p["separate"] == true)
+                {
+                    var held = HotLinks.LinkSeparate(session, bytes, name, path, placing, out var heldDiff);
+                    return (held, heldDiff);
+                }
+                var r = HotLinks.Link(session, bytes, name, path, placing, out var linked);
                 return (r.ToJson(), linked);
             }
             case "library.projectTypes":
@@ -1739,6 +1768,11 @@ public sealed partial class EngineDispatcher(Session session, ProjectFiles files
                     var from = (string?)p["data"] is { } data ? Convert.FromBase64String(data)
                         : link.Str("path") is { } known && File.Exists(HostFiles.Check(known)) ? File.ReadAllBytes(known)
                         : throw new CommandException("This link's file cannot be read here: choose it again.");
+                    if (LinkedModels.IsSeparate(link))
+                    {
+                        var heldAgain = HotLinks.LinkSeparate(session, from, link.Str("file") ?? link.Name, link.Str("path"), place, out var heldDiff, link.Id);
+                        return (heldAgain, heldDiff);
+                    }
                     var moved = HotLinks.Link(session, from, link.Str("file") ?? link.Name, link.Str("path"), place, out var movedDiff, link.Id);
                     return (moved.ToJson(), movedDiff);
                 }
@@ -1751,6 +1785,11 @@ public sealed partial class EngineDispatcher(Session session, ProjectFiles files
                     if (link.Str("viewId") is { } v) args["viewId"] = v;
                     var d = session.Execute("drafting.importDxf", args, out var dr);
                     return (dr, d);
+                }
+                if (link.Str("kind") == HotLinks.Kind && LinkedModels.IsSeparate(link))
+                {
+                    var heldAgain = HotLinks.LinkSeparate(session, File.ReadAllBytes(path), Path.GetFileName(path), path, HotLinks.Placing.Of(link.Attrs["options"] as JsonObject), out var heldDiff, link.Id);
+                    return (heldAgain, heldDiff);
                 }
                 if (link.Str("kind") == HotLinks.Kind)
                 {

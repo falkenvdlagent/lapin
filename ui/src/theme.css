@@ -944,6 +944,7 @@ html.no-preselect .sheet-viewport:not(.active):hover rect:first-child { stroke: 
 .schedule-grid table { border-collapse: collapse; font-size: 12px; }
 .schedule-grid th, .schedule-grid td { border: 1px solid var(--rule); padding: 2px 4px; text-align: start; white-space: nowrap; }
 .schedule-grid input { width: 9em; border: none; background: transparent; }
+.schedule-grid td.merged { vertical-align: middle; }
 .mini-select { margin-inline-start: auto; font-size: 11px; padding: 0 2px; }
 .chip.warn { color: #c2410c; border-color: #c2410c; }
 .help-menu { position: relative; }
@@ -4650,6 +4651,17 @@ html[data-icon-colours="discipline"] svg[data-discipline="telecom"] { color: var
 .subpick-face.hover { fill-opacity: 0.12; stroke-dasharray: 5 3; }
 .subpick-edge { fill: none; stroke: var(--accent, #b5532d); stroke-width: 4; stroke-linecap: round; }
 .subpick-edge.hover { stroke-width: 3; stroke-opacity: 0.7; }
+.subpick-vertex { fill: var(--accent, #b5532d); stroke: var(--panel, #fff); stroke-width: 1.5; }
+.subpick-vertex.hover { fill-opacity: 0.7; }
+.subpick-chip button.refused { opacity: 0.5; }
+/* A solid's edges and vertices moved (docs/plan-studio-move-edges.md S3): the faces round the pick as they will be, fold lines dashed, red when refused. */
+.submove-overlay { pointer-events: none; }
+.submove-face { fill: var(--accent, #b5532d); fill-opacity: 0.16; stroke: var(--accent, #b5532d); stroke-width: 1.5; }
+.submove-face.kept { fill: #c23cc2; fill-opacity: 0.22; stroke: #c23cc2; stroke-width: 2; }
+.submove-face.refused { fill: #d33a2c; fill-opacity: 0.22; stroke: #d33a2c; }
+.submove-fold { stroke: var(--accent, #b5532d); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.submove-chip { flex-wrap: wrap; }
+.submove-chip.refused { border-color: #d33a2c; }
 .sl-lit { fill: rgba(230, 126, 34, 0.18); stroke: #e67e22; stroke-width: 3; }
 .sl-panel .nb-layout-checks { max-height: 260px; min-width: 0; }
 
@@ -4856,11 +4868,16 @@ html[data-ui-zoom] .dialog { zoom: var(--ui-zoom); max-width: calc((100vw - 32px
 .view-area:has(.view-zoom) .sel-card:not(.task-drag, .analysis-card, .sim-card) { bottom: 52px; }
 /* The Selection toolbar (forum topic 606) is lifted above Zoom the same way, and the 3D view's lights readout and Render button rise above the toolbar when it is there (the toolbar is about 38px high). */
 .view-area:has(.view-zoom) .sel-mini-bar { bottom: 52px; }
-.view-area:has(.view-zoom):has(.cad-line.floating) .sel-mini-bar { bottom: 84px; }
+.view-area:has(.view-zoom):has(.cad-line.floating) .sel-mini-bar { bottom: calc(var(--cad-line-h, 32px) + 52px); }
 .view-area:has(.sel-mini-bar) .lights-budget { bottom: 96px; }
 .view-area:has(.sel-mini-bar) .render-button { bottom: 124px; }
-.view-area:has(.sel-mini-bar):has(.cad-line.floating) .lights-budget { bottom: 128px; }
-.view-area:has(.sel-mini-bar):has(.cad-line.floating) .render-button { bottom: 156px; }
+.view-area:has(.sel-mini-bar):has(.cad-line.floating) .lights-budget { bottom: calc(var(--cad-line-h, 32px) + 96px); }
+.view-area:has(.sel-mini-bar):has(.cad-line.floating) .render-button { bottom: calc(var(--cad-line-h, 32px) + 124px); }
+/* The 3D view's command line floats along its bottom edge, a strip of its own (forum topic 606, Jason: "Zoom and Fit sit in the middle of what
+   appears to be another toolbar"): Zoom stands above it, as above a docked line, and the lights' readout and the Render button rise with it.
+   (The line publishes its height as --cad-line-h on the view's area, so Zoom's own rule puts it above however many lines it shows.) */
+.view-area:has(.view-zoom):has(.cad-line.floating):not(:has(.sel-mini-bar)) .lights-budget { bottom: calc(var(--cad-line-h, 32px) + 44px); }
+.view-area:has(.view-zoom):has(.cad-line.floating):not(:has(.sel-mini-bar)) .render-button { bottom: calc(var(--cad-line-h, 32px) + 72px); }
 /* Placed and derived support symbols on the plan, sections and 3D view. */
 .support-glyph text { font: 600 11px/1 system-ui, sans-serif; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
 .support-glyph.selected line, .support-glyph.selected polyline, .support-glyph.selected circle { stroke-width: 2.6; }
