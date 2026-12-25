@@ -30,8 +30,9 @@ jobs:
       - run: dotnet build engine/Lapin.slnx -v q -nologo
       - name: Engine tests (temporary, names each failing test)
         run: |
-          dotnet test engine/tests/Lapin.Engine.Tests -nologo --logger "console;verbosity=normal" > "$RUNNER_TEMP/test.out" 2>&1
-          rc=$?
-          grep -E "^\s*Failed " "$RUNNER_TEMP/test.out" | sed -E 's/^\s*/::error title=Failing test::/'
-          tail -n 40 "$RUNNER_TEMP/test.out"
-          exit $rc
+          dotnet test engine/tests/Lapin.Engine.Tests -nologo --logger "console;verbosity=normal" 2>&1 | tee test.log || true
+          grep -E "^\s+Failed " test.log | head -9 | while read -r l; do echo "::error::$l"; done
+          msg=$(grep -E -A8 "^\s+Failed " test.log | head -70 | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=details::$msg"
+          echo "::notice title=totals::$(grep -E "Total tests:|^\s+(Passed|Failed|Skipped): " test.log | tr -s ' ' | tr '\n' ' ')"
+          grep -q "Total tests:" test.log && ! grep -qE "^\s+Failed " test.log
