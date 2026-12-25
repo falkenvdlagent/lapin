@@ -46,7 +46,13 @@ jobs:
       - run: test -f engine/native/linux-x64/libmanifoldc.so || node scripts/build-manifold.mjs
       # The whole solution: the tests load the built modules from engine/artifacts/modules.
       - run: dotnet build engine/Lapin.slnx -v q -nologo
-      - run: dotnet test engine/tests/Lapin.Engine.Tests -v q -nologo
+      - run: dotnet test engine/tests/Lapin.Engine.Tests -v q -nologo 2>&1 | tee "$RUNNER_TEMP/engine-tests.log"
+        shell: bash
+      - if: failure()
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/engine-tests.log"
+          echo "::error title=Failed engine tests::$(grep -F '[FAIL]' "$log" | sed 's/.*] *//' | tr '\n' ' ')$(grep -E 'Failed!|Passed!' "$log" | tail -1)"
       # The licence check covers the UI's npm packages and the engine's NuGet
       # packages (dotnet list package, after the restore above), so it runs
       # here, where both pnpm and the restored engine are available.
