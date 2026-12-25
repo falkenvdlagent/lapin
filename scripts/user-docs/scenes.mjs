@@ -1321,9 +1321,9 @@ export const scenes = [
       await t.page.locator('.dialog [data-testid=layer-hatch]').first().click();
       await t.wait(400);
       await t.page.locator('[data-testid=open-in-materials]').click();
-      await t.wait(600);
+      // Materials shows the material once the engine has listed them.
+      await t.until(async () => (await t.page.locator('.dialog [data-tab=graphics].on').count()) === 1, 'on the material\'s 2D graphics tab');
       t.expect(await t.page.locator('.dialog[aria-label=Materials], [role=dialog][aria-label=Materials]').count() === 1, 'Open in Materials opens Materials');
-      t.expect(await t.page.locator('.dialog [data-tab=graphics].on').count() === 1, 'on the material\'s 2D graphics tab');
       await t.page.locator('[data-testid=materials-back]').click();
       await t.wait(500);
       t.expect(await t.page.locator('.dialog [data-testid=wall-legend]').count() === 1 && await firstMaterial() === before, 'Back returns to Wall types with its edits');
@@ -14419,6 +14419,8 @@ export const scenes = [
       await t.fresh();
       const s = await t.storey();
       for (const [x1, y1, x2, y2] of [[0, 0, 12, 0], [12, 0, 12, 8], [12, 8, 0, 8], [0, 8, 0, 0], [7, 0, 7, 8]]) await t.cmd('architecture.addWall', { storeyId: s, x1, y1, x2, y2 });
+      // The open ground floor plan would switch to the new view, its only floor plan, and frame it before the crop: made while 3D is up.
+      await t.ui({ view: '3d' });
       const plan = (await t.cmd('view.create', { kind: 'plan', storeyId: s, name: 'West wing 1:50', scale: 50 })).id;
       await t.cmd('drafting.addDimension', { viewId: plan, a: [0, 0], b: [7, 0], at: [0, -1.2] });
       await t.cmd('drafting.addDimension', { viewId: plan, a: [7, 8], b: [12, 8], at: [7, 9.2] });
@@ -14848,9 +14850,10 @@ export const scenes = [
       const onStair = await walkFrom(10.5, 0.4, Math.PI / 2, 'w', 1500, -0.3);
       t.expect(onStair.z > 1.9, `a stair takes the walker up (eye at ${onStair.z.toFixed(2)})`);
       await t.shot('room-walk-stair', { of: '[data-testid=view3d]', pad: 0 });
-      // Walking is by frames: a busy machine draws fewer, so the walker is given time to reach the top.
-      await page.keyboard.down('w'); await t.wait(2500); await page.keyboard.up('w'); await t.wait(600);
-      if ((await camera()).z <= 3.5) { await page.keyboard.down('w'); await t.wait(2000); await page.keyboard.up('w'); await t.wait(600); }
+      // Walking is by frames, so how far a held W gets depends on the machine, and past the top the walker falls: held until the eye is up.
+      await page.keyboard.down('w');
+      await t.until(async () => (await camera()).z > 3.5, 'the walker climbing', 30_000);
+      await page.keyboard.up('w'); await t.wait(600);
       const top = await camera();
       t.expect(top.z > 3.5, `up to the stair's top (eye at ${top.z.toFixed(2)})`);
       // F flies: through the wall.
