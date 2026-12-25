@@ -11,8 +11,13 @@ permissions:
 
 jobs:
   guard:
-    name: Scale guard (macOS)
-    runs-on: macos-15
+    name: Scale guard (${{ matrix.os }})
+    # Two arm64 images: hosted Macs are short of capacity, and either one answers.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
       run:
@@ -45,8 +50,80 @@ jobs:
         continue-on-error: true
         run: |
           pnpm perf:guard --no-build --software --out "$PWD/guard-out/software.json" 2>&1 | tee guard-out/software.log
+      # Why a row fails, if one does: a copy of the measuring script that also prints every large message the page
+      # receives, and what the Diagram and Medium displays draw alone as time passes.
+      - name: Diagnosis, the Mac graphics mode
+        continue-on-error: true
+        env:
+          LAPIN_ENGINE_CONFIG: Release
+          LAPIN_MOVINGFX: '0'
+          PROBE_WAITS: '6'
+        run: |
+          cp scripts/perf-3d-view.mjs scripts/zz-probe-3d-view.mjs
+          cat > probe.patch <<'PATCH'
+          diff --git a/scripts/zz-probe-3d-view.mjs b/scripts/zz-probe-3d-view.mjs
+          --- a/scripts/zz-probe-3d-view.mjs
+          +++ b/scripts/zz-probe-3d-view.mjs
+          @@ -184,9 +184,11 @@ await page.addInitScript(([merge, lod, mergeWorker, display, mergeTransparent, d
+             };
+             // The bytes the engine sends the page (every WebSocket message), for what a project's opening costs on the wire.
+             window.__wsBytes = 0;
+          +  const head = (d) => (typeof d === 'string' ? d.slice(0, 160) : new TextDecoder().decode(new Uint8Array(d, 0, Math.min(160, d.byteLength))));
+             const WS = window.WebSocket;
+             window.WebSocket = class extends WS {
+          -    constructor(...a) { super(...a); this.addEventListener('message', (e) => { const d = e.data; window.__wsBytes += typeof d === 'string' ? d.length : d.byteLength ?? d.size ?? 0; }); }
+          +    constructor(...a) { super(...a); window.__wsLog ??= []; const head = (d) => (typeof d === 'string' ? d.slice(0, 160) : new TextDecoder().decode(new Uint8Array(d, 0, Math.min(160, d.byteLength)))); this.addEventListener('message', (e) => { const d = e.data; const n = typeof d === 'string' ? d.length : d.byteLength ?? d.size ?? 0; window.__wsBytes += n; window.__wsLog.push({ t: Math.round(performance.now()), dir: 'in', n, head: head(d) }); }); }
+          +    send(d) { window.__wsLog.push({ t: Math.round(performance.now()), dir: 'out', n: d.length ?? d.byteLength ?? 0, head: head(d) }); return super.send(d); }
+             };
+             // PERF_UPLOADS=1: who uploads buffers while turning (each bufferData's callers, counted; window.__uploads).
+             if (window.__traceUploads) {
+          @@ -221,6 +223,7 @@ if (project) {
+             if (!ok) throw new Error('the project did not open');
+             openMs = Date.now() - t0;
+             console.log(`▸ opened ${basename(project)} in ${openMs} ms, ${(await ev(() => window.__wsBytes) / 2 ** 20).toFixed(1)} MB received from the engine`);
+          +  console.log(`probe: the open call answered at ${Math.round(await ev(() => performance.now()))} ms page time`);
+           } else {
+             await page.getByRole('button', { name: /new project/i }).first().click();
+           }
+          @@ -371,6 +374,12 @@ const first = await turn(frames);
+           if (process.env.PERF_UPLOADS) console.log('▸ left while turning:\n' + (await ev(() => [...window.__leftBy].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => `  ${v}  ${k}`).join('\n'))));
+           if (process.env.PERF_UPLOADS) console.log('▸ uploads while turning:\n' + (await ev(() => [...window.__uploads].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, v]) => `  ${v}  ${k}`).join('\n'))));
+           const wsMB = +((await ev(() => window.__wsBytes)) / 2 ** 20).toFixed(1);
+          +const dumpWs = async (label) => {
+          +  const rows = await ev(() => (window.__wsLog ?? []).filter((m) => m.n > 500_000 || m.dir === 'out').map((m) => `${String(m.t).padStart(7)} ${m.dir.padEnd(3)} ${String(m.n).padStart(10)} ${m.head.replace(/\s+/g, ' ').slice(0, 110)}`));
+          +  console.log(`probe ${label}: ${(await ev(() => window.__wsBytes) / 2 ** 20).toFixed(1)} MB received\n${rows.join('\n')}`);
+          +  console.log(`probe notices: ${JSON.stringify(await ev(async () => { const u = (await import('/src/app/store.ts')).useUi.getState(); const s = (await import('/src/engine/session.ts')).useSession.getState(); return { notice: u.notice, connected: s.connected, engineProblem: s.engineProblem, error: s.error }; }))}`);
+          +};
+          +await dumpWs('after the first display');
+           const result = { openMs, wsMB, gpu: gl.renderer, merge, instance, lod, mergeWorker, display, style, dynRes, movingFx, shadows, zoom, unmerged, size: [pageW, pageH, dpr], mergeTime, turning: summary(first), memory: [] };
+           console.log(`▸ turning: ${JSON.stringify(result.turning)}`);
+           // The other displays (--displays), each in the same page: the profile switched, the merge left to settle, turned again.
+          @@ -378,13 +387,20 @@ result.displays = [{ display, turning: result.turning, unmerged }];
+           for (const d of moreDisplays) {
+             await ev(async (d) => { (await import('/src/viewport/render3d.ts')).setRenderProfile(d); }, d);
+             await page.waitForTimeout(1000);
+          +  const at = Date.now();
+             await settle();
+             const um = await readUnmerged();
+          +  const state = () => ev(() => { const h = document.querySelector('[data-merged-why]'); return `${h?.getAttribute('data-merged') ?? ''} | why ${h?.getAttribute('data-merged-why') ?? ''} | alone ${h?.getAttribute('data-merged-alone') ?? ''}`; });
+          +  console.log(`probe ${d}: the guard's wait took ${Date.now() - at} ms; ${await state()}`);
+          +  for (let i = 1; i <= Number(process.env.PROBE_WAITS ?? 12); i++) { await page.waitForTimeout(5000); console.log(`probe ${d}: +${i * 5} s ${await state()}`); }
+          +  const later = await readUnmerged();
+          +  console.log(`probe ${d} later: ${JSON.stringify(later)}`);
+             const t = summary(await turn(frames));
+             result.displays.push({ display: d, turning: t, unmerged: um });
+             console.log(`▸ ${d} turning: ${JSON.stringify(t)}${um ? `; ${(um.aloneShare * 100).toFixed(2)} % alone` : ''}`);
+           }
+           // The page's heap after a collection, and the engine's resident size, once the view has turned.
+          +await dumpWs('after every display');
+           result.pageHeapMB = await ev(() => { try { window.gc?.(); } catch { /* none */ } return Math.round((performance.memory?.usedJSHeapSize ?? 0) / 2 ** 20); });
+           result.engineMB = engineMB();
+           // What the engine's heap holds (session.memory, decision 2345): its collector's heap and its builds' reads.
+          PATCH
+          git apply probe.patch
+          node scripts/zz-probe-3d-view.mjs --project build/perf-guard/stress-*.lapin --display drawing --displays diagram,medium --frames 30 --gpu 2>&1 | tee guard-out/probe.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-scale-guard
+          name: mac-scale-guard-${{ matrix.os }}
           path: guard-out
