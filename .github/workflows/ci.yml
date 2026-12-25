@@ -10,6 +10,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The files the command catalogue generates (the engine's catalogue.json, the Python easy helpers and the notebook's
+  # TypeScript table) must be what their scripts make from it now; a stale file fails here, not in a later release.
+  generated:
+    name: Generated files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/command-catalogue.mjs --check
+      - run: node scripts/python-easy.mjs --check
+
   ui:
     name: UI
     runs-on: ubuntu-latest
