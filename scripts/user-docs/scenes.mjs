@@ -25700,7 +25700,8 @@ export const scenes = [
       await t.ui({ selected: outline, selection: outline[0] });
       await t.wait(600);
       await t.tool('drafting.convert');
-      await page.waitForSelector('[data-dialog=convert]', { timeout: 10_000 });
+      // The dialog opens at once and lists its targets when the engine answers.
+      await page.waitForSelector('[data-field=convert-converter] optgroup', { state: 'attached', timeout: 10_000 });
       const groups = await page.locator('[data-field=convert-converter] optgroup').evaluateAll((els) => els.map((e) => e.getAttribute('label')));
       t.expect(groups.length >= 4, `the targets are grouped by module (${groups.join(', ')})`);
       await page.locator('[data-field=convert-converter]').selectOption('roof');
