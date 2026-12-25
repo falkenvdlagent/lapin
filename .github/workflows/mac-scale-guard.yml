@@ -1,0 +1,52 @@
+name: Mac scale guard (temporary)
+
+# A one-off check on a throwaway branch, deleted after its result is read:
+# does `pnpm perf:guard` pass on a Mac with the current main?
+on:
+  push:
+    branches: [tmp/check-mac-scale-guard]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Scale guard (macOS)
+    runs-on: macos-15
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          CI: 'true'
+      - name: The machine
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          system_profiler SPDisplaysDataType
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --version
+      - name: Guard, the Mac graphics mode (as `pnpm perf:guard`)
+        continue-on-error: true
+        run: |
+          mkdir -p guard-out
+          pnpm perf:guard --out "$PWD/guard-out/metal.json" 2>&1 | tee guard-out/metal.log
+      - name: Guard, the software renderer
+        continue-on-error: true
+        run: |
+          pnpm perf:guard --no-build --software --out "$PWD/guard-out/software.json" 2>&1 | tee guard-out/software.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-scale-guard
+          path: guard-out
