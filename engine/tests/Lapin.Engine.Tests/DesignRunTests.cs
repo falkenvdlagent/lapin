@@ -134,7 +134,7 @@ public class DesignRunTests(Xunit.Abstractions.ITestOutputHelper output)
     }
 
     /// <summary>A concrete wall 6 m long, 3 m high and 200 mm thick (density 2500 kg/m³) on a strip footing of C25/30 1.00 m wide and 0.40 m deep with a 1.40 m stem; the strip's id.</summary>
-    static (Fixture F, string Strip) WallOnAStrip(double rise = 0)
+    internal static (Fixture F, string Strip) WallOnAStrip(double rise = 0)
     {
         var f = LoadCaseTests.F();
         var wt = (string)f.Run("architecture.createWallType", new JsonObject
@@ -370,7 +370,7 @@ public class DesignRunTests(Xunit.Abstractions.ITestOutputHelper output)
         ["steps"] = new JsonArray(new JsonObject { ["length"] = 2.0, ["width"] = 2.0, ["height"] = height }), ["material"] = AnalysisRunTests.Concrete,
     })!["id"]!;
 
-    static string[] PadsUnderTheCorners(AnalysisRunTests.Frame t, double height = 0.8)
+    internal static string[] PadsUnderTheCorners(AnalysisRunTests.Frame t, double height = 0.8)
     {
         var type = PadType(t.F, height);
         return new[] { (0, 0), (6, 0), (6, 4), (0, 4) }.Select(c => (string)t.F.Run("structure.addPadFooting", new JsonObject { ["storeyId"] = t.Ground, ["x"] = c.Item1, ["y"] = c.Item2, ["typeId"] = type })!["id"]!).ToArray();

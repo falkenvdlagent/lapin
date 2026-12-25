@@ -103,8 +103,15 @@ namespace Lapin.Analysis.Design;
 /// <param name="CoverAggregateExtra">4.4.1.2(3): the increase of cmin,b (mm) over that aggregate size (5 recommended).</param>
 /// <param name="CoverStructuralClasses">
 /// 1 where cmin,dur is Table 4.4N's by the structural class of Table 4.3N (the recommended values), 0 where the annex reads it from a
-/// table of its own that Lapin does not hold (Spain's, by cement type and fck): the project then gives cmin,dur.
+/// table of its own that Lapin does not hold (the UK's BS 8500-1): the project then gives cmin,dur.
 /// </param>
+/// <param name="CoverCementTables">
+/// 1 where cmin,dur is read by cement and fck from the Código Estructural's tables (Spain's annex), over Table 4.4N's.
+/// </param>
+/// <param name="CoverBlinding">4.4.1.3(4): k1, the floor of cmin (mm) of concrete cast against prepared ground or blinding (40 recommended).</param>
+/// <param name="CoverSoil">4.4.1.3(4): k2, the floor of cmin (mm) of concrete cast directly against soil (75 recommended).</param>
+/// <param name="CoverAggregateRatio">The least cnom as this ratio of the aggregate size where the main bars run within 45° of the vertical (none recommended, 0).</param>
+/// <param name="CoverAggregateRatioHorizontal">The same ratio where the main bars run more than 45° from the vertical and hinder the pour (none recommended, 0).</param>
 public sealed record ConcreteNdp(
     string Name, string Label, string Norm = ConcreteDesign.Norm,
     double Crdc = 0.18, double Vmin = 0.035, double VRdMaxFactor = 0.4,
@@ -127,7 +134,8 @@ public sealed record ConcreteNdp(
     double RibSpacingMax = 1.5, double RibDepthRatio = 4, double RibFlangeFraction = 0.1, double RibFlangeMin = 0.05, double RibFlangeMinBlocks = 0.04,
     double RibTransverseRatio = 10, double RibWideFlangeRatio = 3, double RibWideFlangeFactor = 0.8,
     double CoverMin = 10, double CoverDeviation = 10, double CoverDeviationInSitu = 5, double CoverDeviationPrecast = 0,
-    double CoverAggregateLimit = 32, double CoverAggregateExtra = 5, double CoverStructuralClasses = 1)
+    double CoverAggregateLimit = 32, double CoverAggregateExtra = 5, double CoverStructuralClasses = 1,
+    double CoverCementTables = 0, double CoverBlinding = 40, double CoverSoil = 75, double CoverAggregateRatio = 0, double CoverAggregateRatioHorizontal = 0)
 {
     /// <summary>The project's <c>analysisDesign</c> key that names its profile.</summary>
     public const string Key = "concreteNdp";
