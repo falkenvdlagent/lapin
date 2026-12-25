@@ -12,6 +12,15 @@ public interface IInstanceMembers
     void Edited(ICommandContext ctx, IEdit edit) { }
     /// <summary>An instance placed, moved, brought up to another or with a building wall changed near it, its inner walls already stopped.</summary>
     void Placed(ICommandContext ctx, Entity group) { }
+    /// <summary>
+    /// Every instance a command placed, all their inner walls stopped before this is called. What works something out from
+    /// the walls overrides it to read it for them all before changing the model: a change has it worked out again.
+    /// </summary>
+    void Placed(ICommandContext ctx, IReadOnlyList<string> groups)
+    {
+        foreach (var id in groups)
+            if (ctx.Model.Get(id) is { } group) Placed(ctx, group);
+    }
 }
 
 /// <summary>
@@ -508,12 +517,12 @@ public static class Components
             placed.AddRange(Carry(ctx, source, dirty.GetValueOrDefault(source.Id) ?? []));
         }
         placed.AddRange(NearChangedWalls(ctx, changed));
-        foreach (var id in placed.Distinct().ToList())
-            if (m.Get(id) is { } g && Of(g) != null)
-            {
-                StopInnerWalls(ctx, g);
-                foreach (var h in hooks) h.Placed(ctx, m.Get(id)!);
-            }
+        // All the walls first, then the hooks: each stop changes the model, which has a storey's room outlines worked out
+        // again, so a hook run after each instance's stop would have them worked out once per instance.
+        var standing = placed.Distinct().Where(id => m.Get(id) is { } g && Of(g) != null).ToList();
+        var building = new Dictionary<(string Storey, string Class), List<string>>();
+        foreach (var id in standing) StopInnerWalls(ctx, m.Get(id)!, building);
+        foreach (var h in hooks) h.Placed(ctx, standing);
         // What leaves an instance, and a component left with none, only when a group or its members changed (audit E19).
         if (groupsChanged)
         {
@@ -622,7 +631,8 @@ public static class Components
     /// a T drawn on a building wall becomes a stop, and each free end stops in the nearest wall of the building on its storey
     /// (not another flat's). Only the member changes; the building's wall is left as it is.
     /// </summary>
-    static void StopInnerWalls(ICommandContext ctx, Entity group)
+    /// <param name="building">The building's walls (of no instance) by storey and class, listed once for the instances of one pass: stops neither add nor remove any.</param>
+    static void StopInnerWalls(ICommandContext ctx, Entity group, Dictionary<(string Storey, string Class), List<string>> building)
     {
         var m = ctx.Model;
         if (Of(group) == null || ctx.Services.Get<IPathElements>() is not { } paths) return;
@@ -641,9 +651,11 @@ public static class Components
                 if (!Joins.Stops(r) || (tip - mine).Length > 1e-9) Joins.Join(ctx, paths, wall, m.Get(id)!, JoinStyle.Butt, stop: true);
             }
             if (Spatial.StoreyOf(m, id) is not { } storey) continue;
-            var building = m.RelatedOf(storey.Id, IfcClass.RelContainedInSpatialStructure).Where(w => w.Class == e.Class && !InInstance(m, w.Id) && !StoredBodies.Has(w)).ToList();
+            if (!building.TryGetValue((storey.Id, e.Class), out var walls))
+                building[(storey.Id, e.Class)] = walls = m.RelatedOf(storey.Id, IfcClass.RelContainedInSpatialStructure)
+                    .Where(w => w.Class == e.Class && !InInstance(m, w.Id) && !StoredBodies.Has(w)).Select(w => w.Id).ToList();
             foreach (var end in new[] { 0, 1 })
-                if (!Joins.JoinedEnds(m, m.Get(id)!)[end]) Joins.Stop(ctx, paths, m.Get(id)!, end, building);
+                if (!Joins.JoinedEnds(m, m.Get(id)!)[end]) Joins.Stop(ctx, paths, m.Get(id)!, end, walls.Select(m.Get).OfType<Entity>());
         }
     }
 

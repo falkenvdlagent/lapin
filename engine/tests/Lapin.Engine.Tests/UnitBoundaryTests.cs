@@ -5,6 +5,7 @@ using Lapin.Host;
 using Lapin.Ifc;
 using Lapin.Model;
 using Lapin.Platform;
+using Xunit.Abstractions;
 
 namespace Lapin.Engine.Tests;
 
@@ -799,5 +800,77 @@ public class UnitBoundaryTests : IDisposable
         var group = Assert.Single(Groups.All(g.Model));
         Assert.Null(Components.Of(group));
         Assert.Empty(g.Model.OfClass(Components.Class));
+    }
+
+    // ─── Growth with the number of flats ─────────────────────────────────
+
+    /// <summary>
+    /// An edit of a flat type's wall takes time in proportion to the number of flats in the block, not to its square
+    /// (decision 4605). Checked by how the time grows (<see cref="Scaling"/>): the same edit carried to 48 flats against
+    /// the edit carried to 12, where four times the flats take about four times as long and the square would take sixteen.
+    /// </summary>
+    [Collection(Scaling.Serial)]
+    public sealed class Growth(ITestOutputHelper output)
+    {
+        sealed record Row(Fixture F, string Partition, string Stub, string Room, string Component);
+
+        /// <summary>Flats 8 m wide in a row, each a partition, a stub and a room with a door in the south facade and one in the partition: a type made of the first, copied to the rest.</summary>
+        static Row Flats(int count)
+        {
+            var f = new Fixture(new ArchitectureModule());
+            var facade = f.Type("Facade 30", ("Brick", 0.3, true));
+            var inner = f.Type("Partition 10", ("Brick", 0.1, true));
+            f.Wall(0, 0, 8 * count, 0, facade);
+            f.Wall(8 * count, 6, 0, 6, facade);
+            for (var i = 0; i <= count; i++) f.Wall(8 * i, 0, 8 * i, 6, facade);
+            var partition = f.Wall(4, 0, 4, 6, inner);
+            var stub = f.Wall(4, 3, 8, 3, inner);
+            var room = (string)f.Run("architecture.addRoom", new JsonObject { ["storeyId"] = f.Storey, ["x"] = 2, ["y"] = 3 })!["id"]!;
+            var sides = f.Session.Query("architecture.roomOpenings", new JsonObject { ["id"] = room })!["sides"]!.AsArray().Select(s => s!.AsObject()).ToList();
+            int Side(Func<double, double, bool> at) => sides.Single(s => at((double)s["a"]![0]!, (double)s["a"]![1]!) && at((double)s["b"]![0]!, (double)s["b"]![1]!))["index"]!.GetValue<int>();
+            f.Run("architecture.setRoomOpenings", new JsonObject
+            {
+                ["id"] = room, ["on"] = true,
+                ["items"] = new JsonArray(
+                    new JsonObject { ["key"] = "out", ["kind"] = "door", ["side"] = Side((_, y) => y < 1) },
+                    new JsonObject { ["key"] = "in", ["kind"] = "door", ["side"] = Side((x, _) => x > 3), ["offset"] = 1.5 }),
+            });
+            var made = f.Run("component.make", new JsonObject { ["ids"] = Ids(partition, stub, room), ["kind"] = "unit" })!;
+            for (var i = 1; i < count; i++) CopyBy(f, (string)made["id"]!, 8 * i);
+            return new Row(f, partition, stub, room, (string)made["component"]!);
+        }
+
+        /// <summary>The stub 10 mm higher than it was: a wall of the type changed, no door with it.</summary>
+        static void Raise(Row b) =>
+            b.F.Run("element.update", new JsonObject { ["id"] = b.Stub, ["attrs"] = new JsonObject { ["height"] = b.F.Model.Get(b.Stub)!.Num("height") + 0.01 } });
+
+        /// <summary>The partition 300 mm east, or back: its door goes with it, so every flat's room is written again.</summary>
+        static void Shift(Row b) =>
+            b.F.Run("element.transform", new JsonObject { ["ids"] = Ids(b.Partition), ["op"] = "move", ["by"] = P(Walls.Start(b.F.Model.Get(b.Partition)!).X < 4.15 ? 0.3 : -0.3, 0) });
+
+        [Fact]
+        public void An_edit_of_a_flat_types_wall_grows_with_the_flats_not_their_square()
+        {
+            const int few = 12, many = 48;
+            var (small, large) = (Flats(few), Flats(many));
+            var raised = Scaling.Best(3, () => Raise(small), () => Raise(large));
+            var shifted = Scaling.Best(3, () => Shift(small), () => Shift(large));
+            output.WriteLine($"stub raised: {few} flats {raised[0]:0} ms, {many} flats {raised[1]:0} ms, ratio {raised[1] / raised[0]:0.00}");
+            output.WriteLine($"partition moved: {few} flats {shifted[0]:0} ms, {many} flats {shifted[1]:0} ms, ratio {shifted[1] / shifted[0]:0.00}");
+            Assert.True(raised[1] / raised[0] < 8, $"a stub raised took {raised[1]:0} ms in {many} flats, {raised[1] / raised[0]:0.0}× the {raised[0]:0} ms in {few}");
+            Assert.True(shifted[1] / shifted[0] < 8, $"a partition moved took {shifted[1]:0} ms in {many} flats, {shifted[1] / shifted[0]:0.0}× the {shifted[0]:0} ms in {few}");
+
+            // Both edits reached every flat: three moves leave the partitions at 4.3 m, each with its own door in it.
+            var f = large.F;
+            var instances = Components.Instances(f.Model, large.Component).ToList();
+            Assert.Equal(many, instances.Count);
+            Assert.Equal(2 * many, RoomDoors(f).Count);
+            var height = f.Model.Get(large.Stub)!.Num("height");
+            var partitions = instances.Select(g => Twin(f, g.Id, Key(f, large.Partition))).ToList();
+            Assert.Equal(Enumerable.Range(0, many).Select(i => Math.Round(8 * i + 4.3, 6)), partitions.Select(w => Math.Round(Walls.Start(w).X, 6)).Order());
+            Assert.All(partitions, w => Assert.Equal(2, Stops(f, w.Id).Count));
+            Assert.All(instances, g => Assert.Equal(height, Twin(f, g.Id, Key(f, large.Stub)).Num("height"), 6));
+            Assert.All(instances, g => Assert.Contains(Carried(f, RoomOf(f, g.Id, Key(f, large.Room))), d => WhereIs(f, d).Wall.Id == Twin(f, g.Id, Key(f, large.Partition)).Id));
+        }
     }
 }

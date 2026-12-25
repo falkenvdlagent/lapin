@@ -18,6 +18,13 @@ public sealed class RevisionCache<T>
     sealed record Hit(long Revision, T Value, ReadGroup Reads);
     readonly ConditionalWeakTable<Entity, Hit> _cache = new();
 
+    /// <summary>
+    /// <see cref="Get"/> where the revision stands for what the view holds, the model itself; over any other view (an overlay
+    /// of what is not in the model keeps its number) worked out afresh and not kept.
+    /// </summary>
+    public T OfModel(Entity key, IModelView m, Func<IModelView, T> compute) =>
+        ((m as TrackingView)?.Inner ?? m) is ModelStore ? Get(key, m, compute) : compute(m);
+
     public T Get(Entity key, IModelView m, Func<IModelView, T> compute)
     {
         var outer = m as TrackingView;

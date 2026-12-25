@@ -20,10 +20,15 @@ sealed class RoomInstanceMembers : IInstanceMembers
 {
     public void Edited(ICommandContext ctx, IEdit edit) => RoomOpenings.Edited(ctx, edit);
 
-    public void Placed(ICommandContext ctx, Entity group)
+    public void Placed(ICommandContext ctx, IReadOnlyList<string> groups)
     {
-        foreach (var id in Groups.MembersOf(ctx.Model, group.Id).ToList())
-            if (ctx.Model.Get(id) is { Class: Rooms.Class } room) RoomOpenings.Settle(ctx, room);
+        // Every room's sides before the first door moves: they come from the walls alone, which settling leaves as they are,
+        // and each change to the model has the storey's room outlines solved again.
+        var rooms = groups.SelectMany(g => Groups.MembersOf(ctx.Model, g))
+            .Select(ctx.Model.Get).OfType<Entity>().Where(e => e.Class == Rooms.Class && e.Attrs[RoomOpenings.Key] != null)
+            .Select(room => (room.Id, Sides: RoomOpenings.Sides(room, ctx.Model, ctx.Services))).ToList();
+        foreach (var (id, sides) in rooms)
+            if (ctx.Model.Get(id) is { } room) RoomOpenings.Settle(ctx, room, sides);
     }
 }
 
@@ -67,22 +72,25 @@ public static class RoomOpenings
     public static Entity? WallAt(IModelView m, Entity room, Side side, Vec2 p)
     {
         if (Spatial.StoreyOf(m, room.Id) is not { } storey) return null;
-        Entity? best = null;
-        var bestDistance = double.MaxValue;
+        var passing = new List<(Entity Wall, double Distance)>();
         foreach (var wall in m.OfClass(IfcClass.Wall))
         {
-            if (PathCurve.Of(wall) is { IsArc: true } || Spatial.StoreyOf(m, wall.Id)?.Id != storey.Id) continue;
+            if (PathCurve.Of(wall) is { IsArc: true }) continue;
             var (a, b) = (Walls.Start(wall), Walls.End(wall));
             var d = b - a;
             if (d.Length < 1e-6 || Math.Abs(Vec2.Cross(d.Normalized(), side.Dir)) > 0.01) continue;
             var along = Vec2.Dot(p - a, d.Normalized());
             if (along < -1e-3 || along > d.Length + 1e-3) continue;
-            var distance = Math.Abs(Vec2.Cross(d.Normalized(), p - a));
-            var f = Openings.FrameOf(m, wall);
-            if (distance > Math.Max(Math.Abs(f.YMin), Math.Abs(f.YMax)) + 0.02 || distance >= bestDistance) continue;
-            (best, bestDistance) = (wall, distance);
+            passing.Add((wall, Math.Abs(Vec2.Cross(d.Normalized(), p - a))));
         }
-        return best;
+        // Nearest first, so only the walls up to the one taken are looked up and sectioned: a block has a parallel wall per flat.
+        foreach (var (wall, distance) in passing.OrderBy(x => x.Distance))
+        {
+            if (Spatial.StoreyOf(m, wall.Id)?.Id != storey.Id) continue;
+            var f = Openings.FrameOf(m, wall);
+            if (distance <= Math.Max(Math.Abs(f.YMin), Math.Abs(f.YMax)) + 0.02) return wall;
+        }
+        return null;
     }
 
     static Side? NearestSide(IReadOnlyList<Side> sides, Vec2 p)
@@ -166,16 +174,16 @@ public static class RoomOpenings
     /// there, turned as the entry says; one with no wall to take it stays on the list without one (nothing is refused: a flat
     /// may be placed before its building is drawn), one no longer on the list goes.
     /// </summary>
-    public static void Settle(ICommandContext ctx, Entity room)
+    public static void Settle(ICommandContext ctx, Entity room, IReadOnlyList<Side>? sides = null)
     {
         if (room.Attrs[Key] == null) return;
-        Apply(ctx, room, IsOn(room), null, true);
+        Apply(ctx, room, IsOn(room), null, true, sides);
     }
 
-    static void Apply(ICommandContext ctx, Entity room, bool on, JsonArray? given, bool settling)
+    static void Apply(ICommandContext ctx, Entity room, bool on, JsonArray? given, bool settling, IReadOnlyList<Side>? known = null)
     {
         var m = ctx.Model;
-        var sides = Sides(room, m, ctx.Services);
+        var sides = known ?? Sides(room, m, ctx.Services);
         var before = Items(room).ToList();
         var wanted = given?.OfType<JsonObject>().ToList() ?? before;
         var carried = settling ? Carried(m, room) : [];
