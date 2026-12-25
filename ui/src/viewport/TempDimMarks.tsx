@@ -121,7 +121,7 @@ export function Marks({ items, live }: { items: Shown[]; live: boolean }) {
   // A dot with its own right-click menu keeps the right button: its release would open the plan's menu over it.
   const keepMenu = (d: Shown, e: ReactPointerEvent<SVGGElement>) => { if (e.button === 2 && d.onMenu) e.stopPropagation(); };
   // A drag ends in a click on the dot: not a cycle.
-  const click =(f?: () => void) => () => { if (dragged.current) { dragged.current = false; return; } f?.(); };
+  const click = (f?: () => void) => () => { if (dragged.current) { dragged.current = false; return; } f?.(); };
   const shown = usePrefs((p) => p.tempDimsOn);
   const arrow = usePrefs((p) => p.objectCursor) === 'arrow';
   const hit = live ? { 'data-overlay-hit': true, style: { pointerEvents: 'all' as const, cursor: arrow ? 'default' : 'pointer' } } : {};
