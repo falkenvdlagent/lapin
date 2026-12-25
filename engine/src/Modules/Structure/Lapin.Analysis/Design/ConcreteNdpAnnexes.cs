@@ -64,8 +64,10 @@ public static class ConcreteNdpAnnexes
         FootingBarMin: 12,
         // §1.3 (pages 6-7): cnom = cmin + Δcdev with Δcdev 10 mm, 5 mm for members cast in situ under intense execution control and
         // 0 for precast members under intense control at the plant (eq. 1.1); cmin,b is the bar's diameter, 5 mm more over a 32 mm
-        // aggregate. cmin,dur is Tables 4.1.3.a and b's (the Código Estructural's Article 43.4.1), by cement type and fck, not
-        // Table 4.4N's by structural class, so the project gives it.
+        // aggregate. cmin,dur is Tables 4.1.3.a and b's (the Código Estructural's Article 44.2.1.1), by cement type and fck, not
+        // Table 4.4N's by structural class. cnom is not under 0.8 × the aggregate size, 1.25 × where the bars run more than 45°
+        // from the vertical (§1.3, eq. 1.2). The floors on the ground are the Código's Anejo 19, 4.4.1.3(4): k1 0 on blinding,
+        // k2 70 mm against the soil (also §4.1.3 of the guide).
         CoverMin: 10, CoverDeviation: 10, CoverDeviationInSitu: 5, CoverDeviationPrecast: 0, CoverAggregateLimit: 32, CoverAggregateExtra: 5,
-        CoverStructuralClasses: 0);
+        CoverStructuralClasses: 0, CoverCementTables: 1, CoverBlinding: 0, CoverSoil: 70, CoverAggregateRatio: 0.8, CoverAggregateRatioHorizontal: 1.25);
 }

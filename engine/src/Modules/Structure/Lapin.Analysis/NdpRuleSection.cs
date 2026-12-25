@@ -97,6 +97,11 @@ public sealed class NdpRuleSection : IRuleSection
         new("coverAggregateLimit", 8, 100, "the aggregate size over which cmin,b is increased (4.4.1.2(3)), mm"),
         new("coverAggregateExtra", 0, 20, "the increase of cmin,b over that aggregate size (4.4.1.2(3)), mm"),
         new("coverStructuralClasses", 0, 1, "1: cmin,dur by Table 4.3N and 4.4N; 0: the annex's own table, so the project gives cmin,dur"),
+        new("coverCementTables", 0, 1, "1: cmin,dur by cement and fck from the Código Estructural's tables, over Table 4.4N's"),
+        new("coverBlinding", 0, 100, "the floor of cmin on prepared ground or blinding, k1 (4.4.1.3(4)), mm"),
+        new("coverSoil", 0, 150, "the floor of cmin against soil, k2 (4.4.1.3(4)), mm"),
+        new("coverAggregateRatio", 0, 2, "the least cnom as a ratio of the aggregate size, bars within 45° of the vertical"),
+        new("coverAggregateRatioHorizontal", 0, 2, "the least cnom as a ratio of the aggregate size, bars more than 45° from the vertical"),
     ];
 
     public JsonObject Default => new() { ["profiles"] = new JsonArray() };
@@ -250,6 +255,11 @@ public sealed class NdpRuleSection : IRuleSection
         if (D(values, "coverAggregateLimit") is { } cal) p = p with { CoverAggregateLimit = cal };
         if (D(values, "coverAggregateExtra") is { } cae) p = p with { CoverAggregateExtra = cae };
         if (D(values, "coverStructuralClasses") is { } csc) p = p with { CoverStructuralClasses = csc };
+        if (D(values, "coverCementTables") is { } cct) p = p with { CoverCementTables = cct };
+        if (D(values, "coverBlinding") is { } cbl) p = p with { CoverBlinding = cbl };
+        if (D(values, "coverSoil") is { } cso) p = p with { CoverSoil = cso };
+        if (D(values, "coverAggregateRatio") is { } car) p = p with { CoverAggregateRatio = car };
+        if (D(values, "coverAggregateRatioHorizontal") is { } carh) p = p with { CoverAggregateRatioHorizontal = carh };
         return p;
     }
 

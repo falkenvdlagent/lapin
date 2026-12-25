@@ -103,6 +103,10 @@ public class CoverDesignTests
         Assert.Equal(15, office.CoverMin, 12);
         Assert.Equal(0.028, CoverDesign.Bond(0.020, 0, 0.025, office), 12);
         Assert.Equal(0, office.CoverStructuralClasses, 12);
+        var unheld = CoverDesign.Design(new CoverBasis("XC2", 50, false, "normal", 0, null, 0.016, 0.008, office), 25, slab: false);
+        Assert.Contains("a table of its own", unheld.Why);
+        foreach (var (key, over) in new[] { ("coverCementTables", 2.0), ("coverBlinding", 101), ("coverSoil", 151), ("coverAggregateRatio", 3), ("coverAggregateRatioHorizontal", 3) })
+            Assert.Contains("between 0 and", Assert.Throws<CommandException>(() => s.Check(One(key, over))).Message);
         // A profile that sets none keeps the recommended ones.
         var plain = ConcreteNdp.Of(f.Session.Reader.Model, "plain");
         Assert.Equal(10, plain.CoverDeviation, 12);
@@ -117,13 +121,21 @@ public class CoverDesignTests
         Assert.Equal("setting", (string?)opts["defaults"]!["coverFrom"]);
         Assert.Equal("normal", (string?)opts["defaults"]!["coverControl"]);
         Assert.Equal(50, (double)opts["defaults"]!["workingLife"]!, 9);
+        Assert.Equal("other", (string?)opts["defaults"]!["cement"]);
+        Assert.Equal("setting", (string?)opts["defaults"]!["footingCastOn"]);
+        Assert.Equal(["other", "cemI", "iiBsBp", "blended"], opts["cement"]!.AsArray().Select(x => (string?)x));
+        Assert.Equal(["setting", "blinding", "soil"], opts["footingCastOn"]!.AsArray().Select(x => (string?)x));
+        Assert.Throws<CommandException>(() => f.Run("analysis.setDesign", new JsonObject { ["cement"] = "lime" }));
+        Assert.Throws<CommandException>(() => f.Run("analysis.setDesign", new JsonObject { ["footingCastOn"] = "water" }));
         Assert.Equal(["setting", "design"], opts["coverFrom"]!.AsArray().Select(x => (string?)x));
         Assert.Equal(["normal", "inSitu", "precast"], opts["coverControl"]!.AsArray().Select(x => (string?)x));
         Assert.Equal(["normal", "special"], opts["concreteQuality"]!.AsArray().Select(x => (string?)x));
-        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "design", ["coverControl"] = "inSitu", ["concreteQuality"] = "special", ["workingLife"] = 100, ["aggregate"] = 0.04, ["coverDurability"] = 0.02 });
+        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "design", ["coverControl"] = "inSitu", ["concreteQuality"] = "special", ["workingLife"] = 100, ["aggregate"] = 0.04, ["coverDurability"] = 0.02, ["cement"] = "blended", ["footingCastOn"] = "soil" });
         var own = Q(f, "designOptions")["project"]!;
         Assert.Equal("design", (string?)own["coverFrom"]);
         Assert.Equal("inSitu", (string?)own["coverControl"]);
+        Assert.Equal("blended", (string?)own["cement"]);
+        Assert.Equal("soil", (string?)own["footingCastOn"]);
         Assert.Equal(100, (double)own["workingLife"]!, 9);
         Assert.Throws<CommandException>(() => f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "guess" }));
         Assert.Throws<CommandException>(() => f.Run("analysis.setDesign", new JsonObject { ["coverControl"] = "never" }));
@@ -131,7 +143,7 @@ public class CoverDesignTests
         Assert.Throws<CommandException>(() => f.Run("analysis.setDesign", new JsonObject { ["aggregate"] = 0.5 }));
         // Review of the contribution: none is asked for with null; 0 is outside the 4 mm to 100 mm range and is refused.
         Assert.Throws<CommandException>(() => f.Run("analysis.setDesign", new JsonObject { ["aggregate"] = 0 }));
-        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = null, ["coverControl"] = null, ["concreteQuality"] = null, ["workingLife"] = null, ["aggregate"] = null, ["coverDurability"] = null });
+        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = null, ["coverControl"] = null, ["concreteQuality"] = null, ["workingLife"] = null, ["aggregate"] = null, ["coverDurability"] = null, ["cement"] = null, ["footingCastOn"] = null });
         Assert.Null(Q(f, "designOptions")["project"]);
     }
 
@@ -181,25 +193,107 @@ public class CoverDesignTests
     }
 
     [Fact]
-    public void A_run_keeps_the_project_cover_and_says_why_where_the_annex_has_a_table_of_its_own_or_the_class_has_none()
+    public void A_run_keeps_the_project_cover_and_says_why_where_the_table_gives_none()
     {
         var (f, beam, _) = DesignRunTests.SimplySupportedBeam();
         var plain = LOverD(f, beam);
-        // The es profile reads cmin,dur from a table of its own (cement type and fck): with none given the project's cover stays.
-        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "design", ["concreteNdp"] = "es" });
+        // Spain's Table 4.1.3.b prints an asterisk for XS3 with a cement that is not named: the project's cover stays.
+        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "design", ["concreteNdp"] = "es", ["exposureClass"] = "XS3" });
         Assert.Equal(plain, LOverD(f, beam), 2);
         var note = Assert.Single(CoverNotes(f));
         Assert.Contains("not derived", note);
         Assert.Contains("coverDurability", note);
         Assert.Contains("The project's cover 30 mm is taken", note);
-        Assert.Equal("Cover (EN 1992-1-1 4.4.1) not derived: Código Estructural, Anejo 19 (Spain) reads cmin,dur from a table of its own that Lapin does not hold: give cmin,dur (coverDurability). The project's cover 30 mm is taken.", note);
-        // Given one (the guide's Table 4.1.3.a, XC2, CEM I, 25 ≤ fck < 40: 15 mm), cnom = 15 + 10 = 25 mm: d = 459 mm.
-        f.Run("analysis.setDesign", new JsonObject { ["coverDurability"] = 0.015 });
-        Assert.Equal(plain * 0.454 / 0.459, LOverD(f, beam), 2);
         // A chemical-attack class has no column in Table 4.4N: the recommended profile says so, and the cover stays the project's.
-        f.Run("analysis.setDesign", new JsonObject { ["concreteNdp"] = null, ["coverDurability"] = null, ["exposureClass"] = "XA1" });
+        f.Run("analysis.setDesign", new JsonObject { ["concreteNdp"] = null, ["exposureClass"] = "XA1" });
         Assert.Equal(plain, LOverD(f, beam), 2);
         Assert.Equal("Cover (EN 1992-1-1 4.4.1) not derived: Table 4.4N has no column for XA1: give cmin,dur (coverDurability). The project's cover 30 mm is taken.", Assert.Single(CoverNotes(f)));
+    }
+
+    [Fact]
+    public void A_Spanish_run_reads_cmin_dur_by_the_cement_and_takes_the_aggregate_rule_for_a_beam()
+    {
+        // The es profile, the beam's C25/30, XC4. Table 4.1.3.a: 25 mm for a cement not named CEM I (the default), cnom 35 mm and
+        // d = 500 − 35 − 8 − 8 = 449 mm, against the project's own 30 mm cover (d = 454 mm); CEM I: 20 mm, cnom 30 mm, d = 454 mm.
+        var (f, beam, _) = DesignRunTests.SimplySupportedBeam();
+        var plain = LOverD(f, beam);
+        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "design", ["concreteNdp"] = "es", ["exposureClass"] = "XC4" });
+        Assert.Equal(plain * 0.454 / 0.449, LOverD(f, beam), 2);
+        Assert.Contains("XC4, other cements or additions, 25 ≤ fck < 40 MPa, 50 years", Assert.Single(CoverNotes(f)));
+        f.Run("analysis.setDesign", new JsonObject { ["cement"] = "cemI" });
+        Assert.Equal(plain, LOverD(f, beam), 2);
+        Assert.Contains("XC4, CEM I", Assert.Single(CoverNotes(f)));
+        // A 32 mm aggregate under the beam's horizontal bars: cnom ≥ 1.25 × 32 = 40 mm, d = 444 mm. Its columns' bars run upright,
+        // 0.8 × 32 = 25.6 mm under their 30 mm, so only the beam's note says the cover was raised.
+        f.Run("analysis.setDesign", new JsonObject { ["aggregate"] = 0.032 });
+        Assert.Equal(plain * 0.454 / 0.444, LOverD(f, beam), 2);
+        Assert.Contains("1.25 × the 32 mm aggregate, taken as 40 mm", Assert.Single(CoverNotes(f), n => n.Contains("raised to")));
+    }
+
+    [Fact]
+    public void A_column_takes_the_aggregate_rule_of_upright_bars_and_the_slab_over_it_that_of_horizontal_ones()
+    {
+        // A 40 mm aggregate over 32 mm: cmin,b = 8 + 5 = 13 mm, cmin,dur 25 mm (XC4), cnom 35 mm. The slab's and the beams' bars run
+        // flat: 1.25 × 40 = 50 mm, so the 200 mm slab's d = 200 − 50 − 16 = 134 mm. The columns' run upright: 0.8 × 40 = 32 mm, under 35.
+        var (f, slab, _) = DesignRunTests.FlatSlabWithColumn();
+        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "design", ["concreteNdp"] = "es", ["exposureClass"] = "XC4", ["aggregate"] = 0.040 });
+        Assert.Equal(0.134, DesignRunTests.Val(DesignRunTests.PunchingOf(f, slab).Check, "d"), 4);
+        var notes = CoverNotes(f).ToList();
+        Assert.Equal(2, notes.Count);
+        Assert.Contains("1.25 × the 40 mm aggregate, taken as 50 mm", Assert.Single(notes, n => n.Contains("raised to")));
+        Assert.Contains("cnom 35 mm, taken as 35 mm", Assert.Single(notes, n => !n.Contains("raised to")));
+    }
+
+    [Fact]
+    public void A_wall_takes_the_aggregate_rule_of_upright_bars()
+    {
+        // A concrete wall analysed as a shell, a 60 mm aggregate, XC4 in Spain: cnom ≥ 0.8 × 60 = 48 mm over cmin + Δcdev = 35 mm,
+        // taken as 50 mm (horizontal bars would ask 75 mm).
+        var (f, _) = DesignRunTests.WallOnAStrip();
+        f.Run("analysis.defaultCases", []);
+        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "design", ["concreteNdp"] = "es", ["exposureClass"] = "XC4", ["aggregate"] = 0.060 });
+        Assert.Contains("0.8 × the 60 mm aggregate, taken as 50 mm", Assert.Single(CoverNotes(f)));
+    }
+
+    static IEnumerable<string> FootingNotes(Fixture f) => Q(f, "checks")["notes"]!.AsArray().Select(n => (string)n!).Where(n => n.StartsWith("Footing cover (EN 1992-1-1 4.4.1)"));
+
+    static double FootingCnom(Fixture f, string pad) =>
+        Q(f, "check", new JsonObject { ["id"] = pad })["footings"]!.AsArray().Single()!["checks"]!.AsArray().Select(c => c!.AsObject())
+            .Single(c => (string?)c["key"] == "footing.anchorage")["values"]!.AsArray().Single(v => (string?)v!["name"] == "cnom")!["value"]!.GetValue<double>();
+
+    [Fact]
+    public void A_footing_cast_on_the_ground_takes_the_cover_of_4_4_1_3_4_once_the_cover_comes_from_the_design()
+    {
+        // EN 1992-1-1 4.4.1.3(4): cmin at least k1 = 40 mm on prepared ground or blinding and k2 = 75 mm against soil (recommended);
+        // Spain's Anejo 19: k1 = 0 and k2 = 70 mm. The bottom bars have no stirrup under them (cmin,b = 16 mm); XC2 reads 25 mm in
+        // Table 4.4N (S4) and 20 mm in Table 4.1.3.a; Δcdev 10 mm.
+        var t = AnalysisRunTests.Frame6x4(footings: false);
+        var f = t.F;
+        var pad = DesignRunTests.PadsUnderTheCorners(t)[0];
+        f.Run("analysis.addAreaLoad", new JsonObject { ["storeyId"] = t.First, ["points"] = AnalysisRunTests.Rect(0, 0, 6, 4), ["value"] = 100 });
+        // Named without the design, the ground changes nothing: the footing's own 40 mm cover.
+        f.Run("analysis.setDesign", new JsonObject { ["footingCastOn"] = "soil" });
+        Assert.Equal(40, FootingCnom(f, pad), 6);
+        Assert.Empty(FootingNotes(f));
+
+        f.Run("analysis.setDesign", new JsonObject { ["coverFrom"] = "design" });
+        Assert.Equal(85, FootingCnom(f, pad), 6);
+        var note = Assert.Single(FootingNotes(f));
+        Assert.Contains("at least 75 mm on this ground", note);
+        Assert.Contains("to the bottom bars", note);
+        f.Run("analysis.setDesign", new JsonObject { ["footingCastOn"] = "blinding" });
+        Assert.Equal(50, FootingCnom(f, pad), 6);
+        f.Run("analysis.setDesign", new JsonObject { ["concreteNdp"] = "es" });
+        Assert.Equal(30, FootingCnom(f, pad), 6);
+        f.Run("analysis.setDesign", new JsonObject { ["footingCastOn"] = "soil" });
+        Assert.Equal(80, FootingCnom(f, pad), 6);
+
+        // No cmin,dur for XA2: the footing keeps its own cover, and the note says why. Left on its setting, it says nothing.
+        f.Run("analysis.setDesign", new JsonObject { ["exposureClass"] = "XA2", ["footingCover"] = 0.060 });
+        Assert.Equal(60, FootingCnom(f, pad), 6);
+        Assert.Contains("The project's footing cover 60 mm is taken", Assert.Single(FootingNotes(f)));
+        f.Run("analysis.setDesign", new JsonObject { ["footingCastOn"] = null });
+        Assert.Empty(FootingNotes(f));
     }
 
     [Fact]

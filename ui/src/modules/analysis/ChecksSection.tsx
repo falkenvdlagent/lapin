@@ -335,6 +335,25 @@ function DesignValues() {
             <option value="special">Special control</option>
           </select>
         </label>
+        <label className="row small" title="The cement Spain's cover tables read cmin,dur by, when the cover comes from the design under the es profile (Código Estructural Tables 44.2.1.1 and 44.4, the guide's 4.1.3.a and b). Additions are silica fume over 6 % or fly ash over 20 %. The default reads other cements, which never take less cover">
+          <span>Cement</span>
+          <select aria-label="Cement" data-testid="design-cement" value={(own.cement as string | undefined) ?? ''} onChange={(e) => set('cement', e.target.value === '' ? null : e.target.value)}>
+            <option value="">Default (other cements)</option>
+            <option value="other">Other cements</option>
+            <option value="cemI" data-no-i18n>CEM I</option>
+            <option value="iiBsBp">CEM II/B-S or B-P</option>
+            <option value="blended">CEM III, CEM IV, CEM II/B-V or A-D, or additions</option>
+          </select>
+        </label>
+        <label className="row small" title="What the footings are cast on. When the cover comes from the design, prepared ground or the soil itself works their cover out in place of the Footing cover field, with at least the minimum cover of EN 1992-1-1 4.4.1.3(4): 40 mm on prepared ground and 75 mm against the soil recommended, 0 and 70 mm in Spain">
+          <span>Footings cast on</span>
+          <select aria-label="Footings cast on" data-testid="design-footingCastOn" value={(own.footingCastOn as string | undefined) ?? ''} onChange={(e) => set('footingCastOn', e.target.value === '' ? null : e.target.value)}>
+            <option value="">Default (the Footing cover field)</option>
+            <option value="setting">The Footing cover field</option>
+            <option value="blinding">Prepared ground or blinding</option>
+            <option value="soil">Directly against the soil</option>
+          </select>
+        </label>
         <label className="row small" title="The standard the concrete bars are checked by: the Eurocode (EN 1992-1-1), or ACI 318-25 (beams: flexure, shear, the torsion threshold; columns and slabs not yet)">
           <span>Concrete standard</span>
           <select aria-label="Concrete standard" data-testid="design-concreteStandard" value={(own.concreteStandard as string | undefined) ?? ''} onChange={(e) => set('concreteStandard', e.target.value === '' ? null : e.target.value)}>

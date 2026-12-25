@@ -395,7 +395,7 @@ public sealed class AnalysisModule : ILapinModule, IElementUpdate, IDeletion, IV
         r.Query("reinforcement", (q, a) => Design.DesignRun.Of(q).ReinforcementJson((string?)a["id"]));
         r.Query("designOptions", (q, _) => Design.DesignSettings.ToJson(q.Model));
         // {ids?, ky?, kz?, lcrY?, lcrZ?, llt?, serviceClass?, system?} on elements, {serviceClass?, cover?, bar?, stirrup?, fyk?, fvk0?, gammaM?}
-        // or {steelInteraction?: A | B, snowDuration?: short | medium, coverFrom?: setting | design, coverControl?, concreteQuality?, workingLife?, aggregate?, coverDurability?}
+        // or {steelInteraction?: A | B, snowDuration?: short | medium, coverFrom?: setting | design, coverControl?, concreteQuality?, workingLife?, aggregate?, coverDurability?, cement?, footingCastOn?}
         // on the project; null back to the default. One undo step.
         r.Command("setDesign", "Design values", (ctx, a) => { Design.DesignSettings.Write(ctx, a); return null; });
 

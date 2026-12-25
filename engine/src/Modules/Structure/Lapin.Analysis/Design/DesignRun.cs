@@ -357,7 +357,7 @@ public sealed class DesignRun
                     }
                     // After the ACI branch, which takes its cover from the project's setting or the rebar layout.
                     var ownDiameters = OwnDiameters(m, src.SourceId, column);
-                    c = WithCover(c, project, slab: false, ownDiameters.Bar, ownDiameters.Stirrup);
+                    c = WithCover(c, project, slab: false, horizontalBars: !vertical, ownDiameters.Bar, ownDiameters.Stirrup);
                     var (sys, sk) = SystemOf(own, k, e, cantilever, members, c.Ndp);
                     var flange = column ? default : Flange(f, e, sys, members, sp.Model);
                     var endI = EndOf(e.I, e.ReleaseI[5]);
@@ -561,16 +561,30 @@ public sealed class DesignRun
     /// (<c>coverFrom: design</c>), said once in the run's notes; the project's own cover when it does not, or when cmin,dur is neither
     /// given nor in Table 4.4N (the note says so).
     /// </summary>
-    ConcreteValues WithCover(ConcreteValues c, JsonObject? project, bool slab, double? bar = null, double? stirrup = null)
+    ConcreteValues WithCover(ConcreteValues c, JsonObject? project, bool slab, bool horizontalBars, double? bar = null, double? stirrup = null)
     {
         // cmin,b is the bond of the member's own bars and stirrups where the model gives them; the project's diameters stand for the rest.
         // The effective depth keeps the project's, as it does when the cover is the setting's.
         if (CoverDesign.Basis(project, c.Ndp, bar ?? c.Bar, stirrup ?? c.Stirrup) is not { } basis) return c;
-        var r = CoverDesign.Design(basis, c.FckMpa, slab);
-        var note = CoverDesign.Describe(basis, r, c.FckMpa, c.Cover);
-        if (!Notes.Contains(note)) Notes.Add(note);
+        var r = CoverDesign.Design(basis, c.FckMpa, slab, horizontalBars);
+        NoteOnce(CoverDesign.Describe(basis, r, c.FckMpa, c.Cover));
         return r.Why is null ? c with { Cover = r.Specified } : c;
     }
+
+    /// <summary>
+    /// The values with a footing's cover to its bottom bars that 4.4.1 derives, when the project takes the cover from the design and
+    /// says what its footings are cast on; otherwise, or with no cmin,dur, the project's footing cover stands.
+    /// </summary>
+    ConcreteValues WithFootingCover(ConcreteValues c, JsonObject? project)
+    {
+        var castOn = DesignSettings.Choice(project, CoverDesign.CastOnKey, CoverDesign.CastOns);
+        if (castOn == "setting" || CoverDesign.Basis(project, c.Ndp, c.Bar, stirrup: 0) is not { } basis) return c;
+        var r = CoverDesign.Design(basis, c.FckMpa, slab: false, ground: CoverDesign.GroundFloor(castOn, c.Ndp));
+        NoteOnce(CoverDesign.Describe(basis, r, c.FckMpa, c.FootingCover, footing: true));
+        return r.Why is null ? c with { FootingCover = r.Specified } : c;
+    }
+
+    void NoteOnce(string note) { if (!Notes.Contains(note)) Notes.Add(note); }
 
     /// <summary>
     /// The project's concrete values (analysis.setDesign): its NDP profile's values, with fyk, the cover and diameters, γc, γs and
@@ -863,7 +877,7 @@ public sealed class DesignRun
                 nodal ??= Run.UlsShellNodal();
                 // A roof's planes are one source and one surface; any plane that rises takes the whole deck out of the rib checks.
                 var sloping = sp.Model.Shells.Any(x => x.Source.SourceId == info.SourceId && x.Source.Gradient.Length > 1e-6);
-                Surfaces.Add(Reinforcement(m, rebarCover, g, info, WithCover(cv with { Fck = fc.Value }, project, slab: info.Kind == "slab", SlabSets(m, info.SourceId).Select(x => x.NumOrNull("diameter")).Max()), storey, shells, keys, nodal, sets, srcShell?.Source, sloping));
+                Surfaces.Add(Reinforcement(m, rebarCover, g, info, WithCover(cv with { Fck = fc.Value }, project, slab: info.Kind == "slab", horizontalBars: Math.Abs(info.Normal.Z) > Math.Sqrt(0.5), SlabSets(m, info.SourceId).Select(x => x.NumOrNull("diameter")).Max()), storey, shells, keys, nodal, sets, srcShell?.Source, sloping));
             }
         }
         foreach (var (kind, names) in unchecked_)
@@ -2025,7 +2039,7 @@ public sealed class DesignRun
             if (SupportSettings.Of(m.Get(s.SourceId)) != null) { left.Add($"{s.Name} (on springs)"); continue; }
             var sets = Run.UlsReactions(s);
             if (sets.Count == 0) { left.Add($"{s.Name} (holds none of the model)"); continue; }
-            var r = FootingDesign.Check(f, FootingDesign.Loads(s, sets), cv with { Fck = fc.Value });
+            var r = FootingDesign.Check(f, FootingDesign.Loads(s, sets), WithFootingCover(cv with { Fck = fc.Value }, project));
             // A wall analysed as in S1 is a line support whose own weight goes straight to it, outside the solver's loads: the reactions are short of it.
             if (Run.Problem.HoldsLineWall(s))
                 r.Checks.Add(new Check("footing.wall", "Footing: the wall's weight", $"{cv.Ndp.Norm} 9.8.2", 0, [],
