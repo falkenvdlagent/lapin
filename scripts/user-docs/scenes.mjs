@@ -13625,7 +13625,8 @@ export const scenes = [
       t.expect(ticked === 2, `All above ticks the first and second floors (${ticked})`);
       await t.shot('copy-to-storeys', { of: '.dialog', pad: 0 });
       await t.page.locator('.dialog .btn.primary').click();
-      await t.wait(1500);
+      // The dialog closes when the engine has made the copies.
+      await t.page.waitForSelector('.dialog.copy-storeys', { state: 'detached', timeout: 20_000 });
       const nodes = await t.nodes();
       for (const name of ['First floor', 'Second floor']) {
         const s = await t.storey(name);
