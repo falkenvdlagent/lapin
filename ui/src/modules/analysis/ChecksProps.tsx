@@ -9,7 +9,7 @@ import { useAnalysis } from './hooks';
 import { Field, UtilisationBar } from './ChecksSection';
 import {
   barReinforcementText, checksOf, footingReinforcementText, formatArea, formatLength, lengthSource, LAYERS, LAYER_LABEL, ownDesign, parseDesignValue, parseRibValue, SYSTEM_LABEL, valuesText,
-  type AskedChecks, type BarReinforcementDto, type DesignOptionsDto, type RibKey, type ElementCheckDto, type ElementChecksDto, type FootingReinforcementDto, type LengthAxisDto, type LengthsDto, type ReinforcementLayersDto,
+  type AskedChecks, type BarReinforcementDto, type CheckLineDto, type DesignOptionsDto, type RibKey, type ElementCheckDto,type ElementChecksDto, type FootingReinforcementDto, type LengthAxisDto, type LengthsDto, type ReinforcementLayersDto,
 } from './checks';
 import { BAR_CLASSES } from './results';
 
@@ -67,19 +67,7 @@ function Member({ m }: { m: ElementCheckDto }) {
         <table className="standards-table" data-testid="element-check-lines">
           <thead><tr><th>Check</th><th>Clause</th><th>Utilisation</th><th title="The combination that governs this check">Combination</th></tr></thead>
           <tbody>
-            {lines.map((c) => (
-              <tr key={`${c.key}|${c.name}`} data-ok={String(c.ok)} className={c.ok ? undefined : 'warn-text'}>
-                <td title={c.note || undefined}>
-                  <details className="check-line">
-                    <summary data-no-i18n>{c.name}</summary>
-                    <p className="muted small values" data-no-i18n>{valuesText(c.values)}{c.x != null && c.x > 0 ? ` · x = ${+c.x.toFixed(2)} m` : ''}{c.note ? ` · ${c.note}` : ''}</p>
-                  </details>
-                </td>
-                <td data-no-i18n>{c.clause}</td>
-                <td><UtilisationBar u={c.done === false ? null : c.utilisation} /></td>
-                <td data-no-i18n>{c.combinationName || c.combination || ''}</td>
-              </tr>
-            ))}
+            {lines.map((c) => <CheckLine key={`${c.key}|${c.name}`} c={c} />)}
           </tbody>
         </table>
       )}
@@ -89,7 +77,32 @@ function Member({ m }: { m: ElementCheckDto }) {
   );
 }
 
-function Reinforcement({ r, kind }: { r: BarReinforcementDto | ReinforcementLayersDto | FootingReinforcementDto; kind: string }) {
+/** A check's row; opened, its values and note follow in a row of their own, under its name and not squeezed into its column. */
+function CheckLine({ c }: { c: CheckLineDto }) {
+  const [open, setOpen] = useState(false);
+  const tone = c.ok ? '' : 'warn-text';
+  return (
+    <>
+      <tr data-ok={String(c.ok)} className={`${tone}${open ? ' check-open' : ''}`.trim() || undefined}>
+        <td title={c.note || undefined}>
+          <details className="check-toggle" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+            <summary data-no-i18n>{c.name}</summary>
+          </details>
+        </td>
+        <td data-no-i18n>{c.clause}</td>
+        <td><UtilisationBar u={c.done === false ? null : c.utilisation} /></td>
+        <td data-no-i18n>{c.combinationName || c.combination || ''}</td>
+      </tr>
+      {open && (
+        <tr className="check-detail">
+          <td colSpan={4}><p className="muted small" data-no-i18n>{valuesText(c.values)}{c.x != null && c.x > 0 ? ` · x = ${+c.x.toFixed(2)} m` : ''}{c.note ? ` · ${c.note}` : ''}</p></td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function Reinforcement({ r, kind }:{ r: BarReinforcementDto | ReinforcementLayersDto | FootingReinforcementDto; kind: string }) {
   const rows = 'asxBottom' in r
     ? LAYERS.map((l) => ({ label: LAYER_LABEL[l], value: `${formatArea(r[l])} cm²/m`, title: undefined }))
     : 'barsL' in r ? footingReinforcementText(r, kind) : barReinforcementText(r).map((x) => ({ ...x, title: undefined }));

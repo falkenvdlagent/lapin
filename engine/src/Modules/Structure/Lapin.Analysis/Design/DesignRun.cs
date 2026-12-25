@@ -2053,10 +2053,11 @@ public sealed class DesignRun
         };
     }
 
+    // "unit" is the areas'; the stirrups are that per metre of the bar. A reader appends it to each value, so it holds no other word.
     static JsonObject NeedJson(Required n) => new()
     {
         ["bottom"] = Math.Round(n.Bottom * 1e4, 3), ["top"] = Math.Round(n.Top * 1e4, 3), ["total"] = Math.Round(n.Total * 1e4, 3), ["stirrups"] = Math.Round(n.Stirrups * 1e4, 3),
-        ["side"] = Math.Round(n.Side * 1e4, 3), ["unit"] = "cm² (stirrups cm²/m)",
+        ["side"] = Math.Round(n.Side * 1e4, 3), ["unit"] = "cm²",
     };
 
     static JsonObject SectionJson(WallSection s) => new()

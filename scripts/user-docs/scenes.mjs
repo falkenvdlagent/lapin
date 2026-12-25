@@ -11123,6 +11123,18 @@ export const scenes = [
       await select(t, beams[0]);
       await t.until(async () => (await t.page.locator('[data-testid=element-check-lines] tbody tr').count()) > 0, 'a beam lists its checks in its properties');
       await propsTab(t, 'data');
+      // An opened check writes its values and note under its name, as wide as the panel's block and wholly inside it.
+      const firstCheck = t.page.locator('[data-testid=element-check-lines] summary').first();
+      await firstCheck.click();
+      await t.until(() => t.page.locator('[data-testid=element-check-member]').first().evaluate((member) => {
+        const name = member.querySelector('[data-testid=element-check-lines] summary'), text = member.querySelector('[data-testid=element-check-lines] tbody p');
+        if (!text) return false;
+        const n = name.getBoundingClientRect(), x = text.getBoundingClientRect(), m = member.getBoundingClientRect(), panel = member.closest('aside').getBoundingClientRect();
+        return x.top >= n.bottom && x.width >= 0.95 * m.width - 8 && x.right <= panel.right;
+      }), 'an opened check writes its values and note under its name, across the panel');
+      await firstCheck.click();
+      const areas = (await t.page.locator('[data-testid=element-reinforcement] dd').allTextContents()).filter(Boolean);
+      t.expect(areas.length === 5 && areas.slice(0, 4).every((v) => /^[\d.]+ cm²$/.test(v)) && /^[\d.]+ cm²\/m$/.test(areas[4]), `each reinforcement value has its own unit alone (${areas.join(' | ')})`);
       await t.page.locator('[data-group=analysisChecks]').first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
       await t.shot('analysis-design', { of: '[data-group=analysisChecks]', pad: 6 });
       await t.page.locator('[data-testid=design-own-llt]').fill('3');

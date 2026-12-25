@@ -180,7 +180,7 @@ După o rulare, secțiunea **Verificări** a dialogului **Rezultatele analizei**
 
 ![Verificările unui planșeu casetat, pe fiecare direcție, și valorile nervurilor lui în proprietățile plăcii](shots/analysis-waffle.webp)
 
-**În proprietăți.** Selectează o bară, o placă, un perete sau o fundație: secțiunea lui **Verificări de calcul** arată fiecare verificare cu clauza, gradul de utilizare și combinația determinantă (deschide una pentru valorile intermediare), notele și armătura necesară. La o bară are și valorile de calcul ale elementului: **factorii lungimii de flambaj** ky și kz (sau lungimile Lcr,y și Lcr,z în metri), **lungimea nerezemată lateral** LLT (o grindă sub o placă pe care o poartă e luată ca susținută), **clasa de serviciu** a lemnului și **schema deschiderii** grinzii de beton. O placă are și valorile **Planșeu nervurat sau casetat**.
+**În proprietăți.** Selectează o bară, o placă, un perete sau o fundație: secțiunea lui **Verificări de calcul** arată fiecare verificare cu clauza, gradul de utilizare și combinația determinantă (deschide una și valorile ei intermediare și observația apar sub ea, pe lățimea panoului), notele și armătura necesară (ariile unei bare în cm², etrierii în cm²/m). La o bară are și valorile de calcul ale elementului: **factorii lungimii de flambaj** ky și kz (sau lungimile Lcr,y și Lcr,z în metri), **lungimea nerezemată lateral** LLT (o grindă sub o placă pe care o poartă e luată ca susținută), **clasa de serviciu** a lemnului și **schema deschiderii** grinzii de beton. O placă are și valorile **Planșeu nervurat sau casetat**.
 
 ![Verificările și valorile de calcul ale unei grinzi](shots/analysis-design.webp)
 
