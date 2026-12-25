@@ -235,6 +235,8 @@ public class CoverDesignTests
         Assert.Equal(2, notes.Count);
         Assert.Contains("1.25 × the 40 mm aggregate, taken as 50 mm", Assert.Single(notes, n => n.Contains("raised to")));
         Assert.Contains("cnom 35 mm, taken as 35 mm", Assert.Single(notes, n => !n.Contains("raised to")));
+        // The note says what made cmin,b 13 mm from an 8 mm difference.
+        Assert.All(notes, n => Assert.Contains("cmin,b 13 mm (the greater of the 16 mm bar less its 8 mm stirrup and the stirrup's own diameter, and 5 mm more over a 32 mm aggregate)", n));
     }
 
     [Fact]
@@ -280,6 +282,9 @@ public class CoverDesignTests
         Assert.Equal(30, FootingCnom(f, pad), 6);
         f.Run("analysis.setDesign", new JsonObject { ["footingCastOn"] = "soil" });
         Assert.Equal(80, FootingCnom(f, pad), 6);
+        f.Run("analysis.setDesign", new JsonObject { ["aggregate"] = 0.040 });
+        Assert.Contains("cmin,b 21 mm (the 16 mm bar's diameter, and 5 mm more over a 32 mm aggregate)", Assert.Single(FootingNotes(f)));
+        f.Run("analysis.setDesign", new JsonObject { ["aggregate"] = null });
 
         // No cmin,dur for XA2: the footing keeps its own cover, and the note says why. Left on its setting, it says nothing.
         f.Run("analysis.setDesign", new JsonObject { ["exposureClass"] = "XA2", ["footingCover"] = 0.060 });

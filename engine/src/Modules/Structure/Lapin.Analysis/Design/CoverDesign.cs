@@ -264,6 +264,8 @@ public static class CoverDesign
         var bond = b.Stirrup > 0
             ? $"the greater of the {Mm(b.Bar)} bar less its {Mm(b.Stirrup)} stirrup and the stirrup's own diameter"
             : $"the {Mm(b.Bar)} bar's diameter";
+        if (b.Ndp.CoverAggregateExtra > 0 && b.Aggregate > b.Ndp.CoverAggregateLimit / 1000)
+            bond += $", and {b.Ndp.CoverAggregateExtra:0.#} mm more over a {b.Ndp.CoverAggregateLimit:0.#} mm aggregate";
         var ground = r.Ground > 0 ? $" (at least {Mm(r.Ground)} on this ground, 4.4.1.3(4))" : "";
         var aggregate = r.ByAggregate > r.Min + r.Deviation
             ? $", raised to {Mm(r.Nominal)}, the profile's least of {r.ByAggregate / b.Aggregate:0.##} × the {Mm(b.Aggregate)} aggregate"
