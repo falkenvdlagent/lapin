@@ -26,7 +26,18 @@ jobs:
           CI: 'true'
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm --filter ui test
+      # Temporary branch only: name each failed test as an annotation, since only annotations can be read from outside.
+      - run: |
+          set +e +o pipefail
+          pnpm --filter ui test > ui.log 2>&1
+          code=$?
+          sed -i 's/\x1b\[[0-9;]*m//g' ui.log
+          tail -40 ui.log
+          names=$(grep -E '^ (FAIL|×)' ui.log | sort -u | head -20 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Failed UI tests::${names:-none}"
+          echo "::error title=UI summary::$(grep -E '^ +(Test Files|Tests) ' ui.log | tr -s ' ' | paste -sd ';' -)"
+          exit $code
+        shell: bash
 
   engine:
     name: Engine
@@ -46,7 +57,16 @@ jobs:
       - run: test -f engine/native/linux-x64/libmanifoldc.so || node scripts/build-manifold.mjs
       # The whole solution: the tests load the built modules from engine/artifacts/modules.
       - run: dotnet build engine/Lapin.slnx -v q -nologo
-      - run: dotnet test engine/tests/Lapin.Engine.Tests -v q -nologo
+      # Temporary branch only: name each failed test as an annotation.
+      - run: |
+          set +e +o pipefail
+          dotnet test engine/tests/Lapin.Engine.Tests -v q -nologo 2>&1 | tee test.log
+          code=${PIPESTATUS[0]}
+          names=$(grep -E '\[FAIL\]' test.log | sed -E 's/.*\]\s+//; s/ \[FAIL\]//' | paste -sd ' ' -)
+          echo "::error title=Failed engine tests::${names:-none}"
+          echo "::error title=Engine summary::$(grep -E '(Passed|Failed)!' test.log | tail -1)"
+          exit $code
+        shell: bash
       # The licence check covers the UI's npm packages and the engine's NuGet
       # packages (dotnet list package, after the restore above), so it runs
       # here, where both pnpm and the restored engine are available.
