@@ -133,10 +133,14 @@ public sealed class AnalyticalModel
         public List<Vec3>? Top = src.Top?.ToList();
         /// <summary>Points that must be nodes of the shell (a bar's end on it).</summary>
         public readonly List<Vec3> Interior = [];
+        /// <summary>How deep the floor is where a member reaches into it: a floor with solid heads is as deep as its deepest head.</summary>
+        public double Depth = src.Thickness;
+        /// <summary>Plan areas the slab's mesh leaves to another surface (its solid heads).</summary>
+        public readonly List<IReadOnlyList<Vec2>> Cut = [];
         public double ZAt(Vec2 p) => Z + Vec2.Dot(Gradient, p);
         public bool Level => Gradient.Length < 1e-9;
-        /// <summary>The vertical half thickness of a sloping slab (its half thickness over the slope's cosine).</summary>
-        public double HalfV => Src.Thickness / 2 * Math.Sqrt(1 + Vec2.Dot(Gradient, Gradient));
+        /// <summary>The vertical half depth of a sloping slab (its half depth over the slope's cosine).</summary>
+        public double HalfV => Depth / 2 * Math.Sqrt(1 + Vec2.Dot(Gradient, Gradient));
     }
 
     /// <summary>A planar stretch of a wall: its chord from A along Dir, and its outline in (along, up): the foot's two corners, then the top from the end back to the start.</summary>
@@ -152,6 +156,8 @@ public sealed class AnalyticalModel
     /// a thinner one is a partition (a 7.5 cm brick, a 5 cm block).
     /// </summary>
     public const double PartitionThickness = 0.10;
+    /// <summary>The thickest slab (metres) taken as a floor's compression topping, under which a deeper slab at a column is its solid head.</summary>
+    public const double ToppingThickness = 0.10;
     const string ThinPartition = "not load-bearing: says nothing of its load and is thinner than 10 cm (a partition)";
 
     /// <summary>Why an element whose Structural tick (on it or its type) is cleared stays out of the model.</summary>
@@ -238,6 +244,8 @@ public sealed class AnalyticalModel
         var supports = options.Takes(AnalyticalKinds.Supports) ? all.Supports.Where(s => options.Keeps(s.SourceId) && options.Keeps(s.ForFrame)).ToList() : [];
 
         JoinEnds(bars);
+        if (SolidHeads(bars, plates) is { Count: > 0 } heads)
+            model.Notes.Add($"Solid heads drawn under a floor's topping, analysed as one floor with it: {Names(heads)}.");
         SnapLevels(bars, plates);
         SnapPlan(bars, plates);
         model.LevelJoins = JoinAtColumns(bars);
@@ -505,6 +513,80 @@ public sealed class AnalyticalModel
         return joined;
     }
 
+    // ------------------------------------------------------------ solid heads
+
+    /// <summary>
+    /// A solid head drawn as its own slab under a floor's topping (a waffle's, at a column) is one floor with it: the head takes
+    /// the topping's depth, both take one mid-plane, and the topping's mesh leaves the head out. Apart, each at its own height,
+    /// the column under the head and the column over the topping do not meet, and the punching check reads the topping alone.
+    /// The floor moves to its heads' mid-plane, so every slab under it joins or none does: one left behind would hang free.
+    /// Returns the heads' names.
+    /// </summary>
+    static List<string> SolidHeads(List<Bar> bars, List<Plate> plates)
+    {
+        var level = plates.Where(p => !p.IsWall && p.Level && p.Outline.Count >= 3).ToList();
+        var columns = bars.Where(b => b.Vertical && b.Src.Kind == "column").ToList();
+        var names = new List<string>();
+        foreach (var floor in level.Where(p => p.Src.Thickness <= ToppingThickness + 1e-9))
+        {
+            var (top, under) = (floor.Z + floor.Src.Thickness / 2, floor.Z - floor.Src.Thickness / 2);
+            bool Over(Vec2 q) => Polygon2.Contains(floor.Outline, q) && !floor.Src.Holes.Any(o => Polygon2.Contains(o, q));
+            var heads = level
+                .Where(h => h.Src.Floor == null && h.Src.Thickness > floor.Src.Thickness + Tolerance && Math.Abs(h.Z + h.Src.Thickness / 2 - under) <= Tolerance
+                    && Over(Polygon2.InteriorPoint(h.Outline)))
+                .ToList();
+            // A head is local to its column: where a slab under a thin one covers over a quarter of it, they are two floors (a
+            // screed on a structural slab).
+            var most = Math.Abs(Polygon2.SignedArea(floor.Outline)) / 4;
+            if (heads.Any(h => Math.Abs(Polygon2.SignedArea(h.Outline)) > most || !h.Outline.All(v => DistToPolygon(v, floor.Outline) <= Tolerance))) continue;
+            var at = heads.Select(h => columns
+                .Where(c => DistToPolygon(c.Pts[0].Xy, h.Outline) <= Math.Sqrt(c.Src.Width * c.Src.Width + c.Src.Depth * c.Src.Depth) / 2 + Tolerance
+                    && Math.Min(c.Pts[0].Z, c.Pts[1].Z) <= top + Tolerance && Math.Max(c.Pts[0].Z, c.Pts[1].Z) >= h.Z - h.Src.Thickness / 2 - Tolerance)
+                .Select(c => (c.Pts[0].Xy, Math.Max(c.Src.Width, c.Src.Depth) / 2)).ToList()).ToList();
+            if (at.All(x => x.Count == 0)) continue;
+            var depth = floor.Src.Thickness + heads.Max(h => h.Src.Thickness);
+            (floor.Z, floor.Depth) = (top - depth / 2, depth);
+            foreach (var (head, beside) in heads.Zip(at))
+            {
+                var outline = ReachingColumns(head.Outline, beside);
+                head.Src = head.Src with
+                {
+                    Thickness = head.Src.Thickness + floor.Src.Thickness, Floor = floor.Src, Outline = outline,
+                    SectionKey = $"{head.Src.SectionKey}+{floor.Src.SectionKey}",
+                    SectionName = $"{head.Src.SectionName} with the {floor.Src.Thickness * 1000:0} mm topping",
+                };
+                (head.Outline, head.Z, head.Depth) = (outline, floor.Z, head.Src.Thickness);
+                floor.Cut.Add(outline);
+                names.Add(head.Src.Name);
+            }
+        }
+        return names;
+    }
+
+    /// <summary>
+    /// A head's outline taken out to the axis of a column standing at its side (a head drawn up to the face of the edge beam
+    /// stops short of it), so the column's node is the head's.
+    /// </summary>
+    static List<Vec2> ReachingColumns(IReadOnlyList<Vec2> head, IReadOnlyList<(Vec2 At, double Half)> columns)
+    {
+        var ring = Polygon2.EnsureCcw(head).ToList();
+        var outward = ring.Select((v, i) => (ring[(i + 1) % ring.Count] - v).Normalized().Perp * -1).ToList();
+        var push = ring.Select((v, i) =>
+        {
+            var side = ring[(i + 1) % ring.Count] - v;
+            return columns
+                .Where(c => Vec2.Dot(c.At - v, side.Normalized()) is var along && along >= -c.Half - Tolerance && along <= side.Length + c.Half + Tolerance)
+                .Select(c => (Out: Vec2.Dot(c.At - v, outward[i]), c.Half))
+                .Where(c => c.Out > 0 && c.Out <= c.Half + Tolerance)
+                .Select(c => c.Out).DefaultIfEmpty(0).Max();
+        }).ToList();
+        return ring.Select((v, i) =>
+        {
+            var before = (i + ring.Count - 1) % ring.Count;
+            return v + outward[before] * push[before] + outward[i] * push[i];
+        }).ToList();
+    }
+
     static Vec2 Mid(IReadOnlyList<Vec3> pts)
     {
         if (pts.Count == 2) return (pts[0].Xy + pts[1].Xy) * 0.5;
@@ -544,8 +626,9 @@ public sealed class AnalyticalModel
                 }
                 next:;
             }
-        // The anchors a slab's corner may move onto: column ends, wall corners and beam ends on its plane.
-        foreach (var s in plates.Where(p => !p.IsWall && p.Outline.Count >= 3))
+        // The anchors a slab's corner may move onto: column ends, wall corners and beam ends on its plane. A solid head keeps
+        // its corners: its edges are inside its floor, where the ribs end on them and no support is.
+        foreach (var s in plates.Where(p => !p.IsWall && p.Outline.Count >= 3 && p.Src.Floor == null))
         {
             var anchors = new List<Vec2>();
             bool OnIt(Vec3 p) => Math.Abs(p.Z - s.ZAt(p.Xy)) <= 0.02;
@@ -878,7 +961,7 @@ public sealed class AnalyticalModel
             var outline = Polygon2.EnsureCcw(s.Outline).ToList();
             var longest = Enumerable.Range(0, outline.Count).MaxBy(i => (outline[(i + 1) % outline.Count] - outline[i]).Length);
             var along = (outline[(longest + 1) % outline.Count] - outline[longest]).Normalized();
-            var pieces = ShellPieces.Pieces(outline, lines, s.Interior.Select(p => p.Xy).ToList(), along, s.Src.Holes, Tolerance, MinPieceWidth);
+            var pieces = ShellPieces.Pieces(outline, lines, s.Interior.Select(p => p.Xy).ToList(), along, [.. s.Src.Holes, .. s.Cut], Tolerance, MinPieceWidth);
             foreach (var piece in pieces) pieces3.Add((s.Src, piece.Select(v => v.At(s.ZAt(v))).ToList()));
         }
 
