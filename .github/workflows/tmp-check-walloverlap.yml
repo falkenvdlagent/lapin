@@ -1,0 +1,35 @@
+# Temporary: one reading of the whole engine suite on a fork runner, its failed tests named. Not for merge.
+name: Temporary wall-overlap timing check
+
+on:
+  push:
+    branches: [tmp/check-walloverlap-timing]
+
+jobs:
+  suite:
+    name: Whole suite
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: engine/native/linux-x64
+          key: manifold-linux-x64-${{ hashFiles('scripts/build-manifold.mjs') }}
+      - run: test -f engine/native/linux-x64/libmanifoldc.so || node scripts/build-manifold.mjs
+      - run: dotnet build engine/Lapin.slnx -v q -nologo
+      - run: dotnet test engine/tests/Lapin.Engine.Tests -v q -nologo --logger "trx;LogFileName=suite.trx"
+      # A fork job's log cannot be read from outside; its annotations can.
+      - name: Readings
+        if: always()
+        shell: bash
+        run: |
+          trx=$(find engine/tests -name suite.trx | head -1)
+          result=$( (grep -oE '<UnitTestResult [^>]*Thousands_of_walls[^>]*>' "$trx" | grep -oE '(testName|duration|outcome)="[^"]*"' | tr '\n' ' ') || true)
+          times=$( (grep -oE '[0-9]+ walls: [0-9]+ ms; [0-9]+ walls: [0-9]+ ms|[0-9]+ ms then [0-9]+ ms' "$trx" | tr '\n' ' ') || true)
+          failed=$( (grep -oE 'testName="[^"]*"[^>]*outcome="Failed"' "$trx" | grep -oE 'testName="[^"]*"' | tr '\n' ' ') || true)
+          total=$(grep -oE '<Counters [^>]*>' "$trx" | grep -oE '(total|passed|failed)="[0-9]+"' | tr '\n' ' ' || true)
+          echo "::notice title=whole suite::$result%0A$times%0Afailed: $failed%0A$total"
