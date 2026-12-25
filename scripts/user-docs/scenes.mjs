@@ -21591,7 +21591,8 @@ export const scenes = [
       }
       t.expect(failures.length === 0, `overlays meet or leave their view:\n  ${failures.join('\n  ')}`);
       // The check is only worth something while it sees the overlays: the mode card, the error, Zoom, the selection toolbar, the hotbar and the missions at least.
-      for (const n of ['hud-card', 'error', 'view-zoom', 'sel-mini-bar', 'hotbar', 'mission-pill', 'replay-bar', 'hud-hint', 'hud-map', 'view-toolbar']) t.expect(everShown.has(n), `the overlay ${n} was on the screen and measured (saw: ${[...everShown].join(', ')})`);
+      // The other languages' one window selects nothing, so never shows the selection toolbar, and its views are too small for the key plan.
+      for (const n of ['hud-card', 'error', 'view-zoom', 'sel-mini-bar', 'hotbar', 'mission-pill', 'replay-bar', 'hud-hint', 'hud-map', 'view-toolbar'].filter((n) => full || (n !== 'sel-mini-bar' && n !== 'hud-map'))) t.expect(everShown.has(n), `the overlay ${n} was on the screen and measured (saw: ${[...everShown].join(', ')})`);
     },
   },
   {
@@ -21672,7 +21673,8 @@ export const scenes = [
           .map((c) => ({ category: say(c.category), command: say(c.label), keys: bindings[c.id].map((b) => formatBinding(b, false)) }));
       }, t.lang));
       await t.tool('app.interface');
-      t.expect(await t.page.locator('.interface-dialog').count() === 1, 'View → Interface… opens its dialog');
+      // A dialog's code loads the first time it opens: each is waited for.
+      await t.until(async () => (await t.page.locator('.interface-dialog').count()) === 1, 'View → Interface… opens its dialog');
       await t.shot('interface-dialog', { of: '.interface-dialog', pad: 0 });
       // The workspaces (decision 243): MEP shows its tabs in its order; back to All for the rest of the scene.
       await t.page.locator('.interface-dialog [data-workspace=mep]').click();
@@ -21765,8 +21767,7 @@ export const scenes = [
       await t.wait(300);
       // The project map (docs/plan-archicad-interface.md, A4): the levels, views and sheets as one tree in a window over the view.
       await t.tool('view.panels.projectMap');
-      await t.wait(400);
-      t.expect(await t.page.locator('[data-testid=project-map]').count() === 1, 'View → Panels → Project map shows the map');
+      await t.until(async () => (await t.page.locator('[data-testid=project-map]').count()) === 1, 'View → Panels → Project map shows the map');
       t.expect(await t.page.locator('[data-testid=project-map] [data-map-group=levels] [data-map-row]').count() > 0, 'the map lists the levels with their plans');
       await t.page.locator('[data-testid=project-map] input[type=search]').fill('3D');
       await t.wait(200);
@@ -21781,7 +21782,7 @@ export const scenes = [
       t.expect(await t.page.locator('[data-testid=project-map]').count() === 0, 'the map closes');
       // The quick tools the user chooses (decision 259): slot 7 given the stair from View → Quick tools…, slot 2 emptied.
       await t.tool('app.quickTools');
-      t.expect(await t.page.locator('.quick-tools-dialog').count() === 1, 'View → Quick tools… opens its dialog');
+      await t.until(async () => (await t.page.locator('.quick-tools-dialog').count()) === 1, 'View → Quick tools… opens its dialog');
       await t.page.locator('.quick-tools-dialog [data-list=quick][data-slot="7"]').selectOption('architecture.stair');
       await t.page.locator('.quick-tools-dialog [data-list=quick][data-slot="2"]').selectOption('');
       // The wall's slot with a type of its own (decision 260): the project's first wall type, by its name.
@@ -21804,8 +21805,7 @@ export const scenes = [
       await t.page.evaluate(async () => { (await import('/src/platform/modules.ts')).resetSlots(); });
       await t.page.mouse.click(700, 500);
       await t.keys('k', 's');
-      await t.wait(400);
-      t.expect(await t.page.locator('.shortcuts-dialog').count() === 1, 'KS opens the keyboard shortcuts');
+      await t.until(async () => (await t.page.locator('.shortcuts-dialog').count()) === 1, 'KS opens the keyboard shortcuts');
       await t.page.locator('.shortcuts-dialog .props-filter input').fill('wall');
       await t.wait(300);
       await t.shot('shortcuts-dialog', { of: '.shortcuts-dialog', pad: 0 });
@@ -21888,8 +21888,7 @@ export const scenes = [
       await t.shot('my-tools-tab', { of: '.topbar', pad: 0 });
       // Customize My tools…: the whole catalogue on the left, the tab on the right.
       await t.page.locator('[data-testid=my-tools-customize]').click();
-      await t.wait(500);
-      t.expect(await t.page.locator('.my-tools-dialog').count() === 1, 'the customize button opens Customize My tools…');
+      await t.until(async () => (await t.page.locator('.my-tools-dialog').count()) === 1, 'the customize button opens Customize My tools…');
       await t.page.locator('.my-tools-dialog .my-search input').fill('stair');
       await t.wait(200);
       await t.page.locator('.my-tools-dialog .my-cat-row .icon').first().click();
