@@ -1152,7 +1152,7 @@ button.link { background: none; border: none; padding: 0; color: inherit; text-d
 .cut-order tr.changed td:first-child { color: var(--accent); font-weight: 600; }
 .cut-order td.small { max-width: 260px; }
 /* Live input: the length and angle at the cursor, and the bar over the view. */
-.live-box { position: absolute; z-index: 3; display: flex; gap: 2px; pointer-events: none; font: 11.5px/1 var(--mono); }
+.live-box { position: absolute; z-index: calc(var(--z-hud) + 1); display: flex; gap: 2px; pointer-events: none; font: 11.5px/1 var(--mono); }
 .live-cell { display: inline-flex; align-items: baseline; gap: 3px; padding: 3px 6px; background: var(--raised); border: 1px solid var(--rule-strong); border-radius: 2px; color: var(--ink); font-variant-numeric: tabular-nums; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
 .live-cell.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .live-cell.typed { font-weight: 700; color: var(--accent); }
@@ -1570,6 +1570,8 @@ input.invalid { outline: 1px solid var(--err); }
 /* A chip wider than its view narrows its hint, so its buttons (the close cross last) stay on the screen. */
 .view3d-modes .mode-chip { min-width: 0; }
 .view3d-modes .mode-chip .mode-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The section box's hint wraps rather than being cut: its chip has six buttons beside it. */
+.view3d-modes .mode-chip.section .mode-hint { white-space: normal; line-height: 1.25; }
 button.mode-chip { cursor: pointer; }
 button.mode-chip:hover { color: var(--accent); }
 .mode-chip > span:first-child { color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
