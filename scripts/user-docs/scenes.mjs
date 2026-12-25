@@ -196,6 +196,33 @@ async function open3d(t) {
 }
 
 /**
+ * A floating card or banner stands inside its view with nothing over it (audit P25, decision 4563: a card left out of the overlay
+ * docks falls into the view's flow, under the docked chips or past its foot, where it cannot be clicked).
+ */
+async function uncovered(t, selector) {
+  const found = await t.page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    const view = el?.closest('.view-area');
+    if (!view) return 'it is not in a view';
+    const r = el.getBoundingClientRect(), v = view.getBoundingClientRect();
+    if (r.top < v.top || r.left < v.left || r.bottom > v.bottom + 1 || r.right > v.right + 1) {
+      return `it leaves its view (${Math.round(r.left - v.left)},${Math.round(r.top - v.top)} ${Math.round(r.width)}×${Math.round(r.height)} in ${Math.round(v.width)}×${Math.round(v.height)})`;
+    }
+    const name = (e) => e?.getAttribute('data-testid') ?? e?.className;
+    // By their boxes, not by hit testing: the mode card and other chips let the pointer through, so elementFromPoint looks under them.
+    const chip = [...view.querySelectorAll('.odock-slot > *')].find((o) => {
+      const q = o.getBoundingClientRect();
+      return !o.contains(el) && !el.contains(o) && q.left < r.right - 1 && q.right > r.left + 1 && q.top < r.bottom - 1 && q.bottom > r.top + 1;
+    });
+    if (chip) return `${name(chip)} overlaps it`;
+    const points = [[r.left + 4, r.top + 4], [r.right - 4, r.top + 4], [r.left + r.width / 2, r.top + r.height / 2], [r.left + 4, r.bottom - 4], [r.right - 4, r.bottom - 4]];
+    const over = points.map(([x, y]) => document.elementFromPoint(x, y)).find((e) => !el.contains(e));
+    return over === undefined ? null : `${name(over)} lies over it`;
+  }, selector);
+  t.expect(found === null, `${selector} stands clear in its view: ${found}`);
+}
+
+/**
  * A picture of a part taller than the window (a section of a dialog): the window is made tall for the shot, the part scrolled to
  * the top of its box so none of it is cut, then the window is put back.
  */
@@ -1217,13 +1244,17 @@ export const scenes = [
       await t.shot('wall-top', { of: 'aside.props section[data-group="model.basic.Location"]', pad: 6 });
       await t.tool('architecture.wallTypes');
       t.expect(await t.page.locator('.dialog [data-testid=wall-legend]').count() === 1, 'the wall types show their legend');
-      // A layer's declared sd (issue #262): a field on every layer row (one per layer's priority field), each empty (μ·d) until typed.
+      await t.shot('wall-types', { of: '.dialog', pad: 0 });
+      // A layer's declared sd (issue #262): under every layer row's arrow (one per layer's priority field), each empty (μ·d)
+      // until typed. The rows are closed again, as they were, for the preview below.
       const sdFields = t.page.locator('.dialog [data-field=layer-declared-sd]');
       const layerRows = await t.page.locator('.dialog [data-field=layer-priority]').count();
+      await t.openLayers();
       const sdCount = await sdFields.count();
-      t.expect(layerRows > 0 && sdCount === layerRows, `the wall types show a declared sd on every layer row (${sdCount} of ${layerRows})`);
+      t.expect(layerRows > 0 && sdCount === layerRows, `the wall types show a declared sd under every layer row (${sdCount} of ${layerRows})`);
       t.expect((await sdFields.evaluateAll((els) => els.map((e) => e.value))).every((v) => v === ''), 'each layer\'s declared sd starts empty (μ·d)');
-      await t.shot('wall-types', { of: '.dialog', pad: 0 });
+      const opened = t.page.locator('.dialog [data-action=layer-more][aria-expanded=true]');
+      while (await opened.count() > 0) await opened.first().click();
       // The preview (decision 529): the type in a sample wall with a T, drawn by the engine in plan, section and 3D; a hovered
       // row's layer lit in all three; made apart from the project, which gets nothing from it.
       const preview = t.page.locator('.dialog [data-testid=type-preview]');
@@ -1288,9 +1319,9 @@ export const scenes = [
       await t.page.locator('.dialog [data-testid=layer-hatch]').first().click();
       await t.wait(400);
       await t.page.locator('[data-testid=open-in-materials]').click();
-      await t.wait(600);
+      // Materials shows the material once the engine has listed them.
+      await t.until(async () => (await t.page.locator('.dialog [data-tab=graphics].on').count()) === 1, 'on the material\'s 2D graphics tab');
       t.expect(await t.page.locator('.dialog[aria-label=Materials], [role=dialog][aria-label=Materials]').count() === 1, 'Open in Materials opens Materials');
-      t.expect(await t.page.locator('.dialog [data-tab=graphics].on').count() === 1, 'on the material\'s 2D graphics tab');
       await t.page.locator('[data-testid=materials-back]').click();
       await t.wait(500);
       t.expect(await t.page.locator('.dialog [data-testid=wall-legend]').count() === 1 && await firstMaterial() === before, 'Back returns to Wall types with its edits');
@@ -1389,16 +1420,14 @@ export const scenes = [
       const field = t.page.locator('[data-testid=fill-closure]');
       t.expect(await field.count() === 1, 'a window\'s Properties offer its Closure');
       await field.selectOption('lapin:etics-overlap');
+      await t.until(async () => (await t.nodes()).find((n) => n.id === window)?.props.closureId === 'lapin:etics-overlap', 'the window takes the closure');
       await t.wait(600);
-      const node = (await t.nodes()).find((n) => n.id === window);
-      t.expect(node?.props.closureId === 'lapin:etics-overlap', `the window takes the closure (${node?.props.closureId})`);
       // Its own on an edge (decision 1282): the sill lined with the wall finish (it is open until given one).
       const sill = t.page.locator('[data-testid=fill-closure-sill]');
       t.expect(await sill.count() === 1 && await t.page.locator('[data-testid=fill-closure-left]').count() === 1, 'each edge offers its own closure');
       await sill.selectOption('lapin:wall-finish');
+      await t.until(async () => (await t.nodes()).find((n) => n.id === window)?.props.closureEdges?.sill?.closureId === 'lapin:wall-finish', 'the sill edge takes its own');
       await t.wait(600);
-      const edged = (await t.nodes()).find((n) => n.id === window);
-      t.expect(edged?.props.closureEdges?.sill?.closureId === 'lapin:wall-finish', `the sill edge takes its own (${JSON.stringify(edged?.props.closureEdges)})`);
       await t.shot('opening-closure-properties', { of: 'aside.props dl:has([data-testid=fill-closure])', pad: 6 });
       await t.ui({ dialog: 'closures' });
       await t.wait(500);
@@ -1407,8 +1436,8 @@ export const scenes = [
       await t.wait(300);
       t.expect(await t.page.locator('[data-testid=closure-exterior-rule]').count() === 2, 'the closure shows its two exterior rules');
       // The engine's preview (decision 1283): the window built with the draft, its jamb in plan, its head and sill in section.
+      await t.until(async () => (await t.page.locator('[data-testid=closure-preview-plan] path').count()) > 3, 'the preview draws the jamb in plan');
       await t.wait(1200);
-      t.expect(await t.page.locator('[data-testid=closure-preview-plan] path').count() > 3, 'the preview draws the jamb in plan');
       t.expect(await t.page.locator('[data-testid=closure-preview-head] path').count() > 3, 'the preview draws the head in section');
       await t.shot('opening-closures-dialog', { of: '.dialog', pad: 0 });
       await t.ui({ dialog: null });
@@ -1494,8 +1523,9 @@ export const scenes = [
   },
   {
     // A wall's length along its faces and the offsets from a corner (forum topic 240): a partition joined to a room's west wall
-    // shows its length on each face from the west wall's inner face; the wall turning the corner above gives the offsets from the
-    // interior and exterior corners; a click on the length's witness end takes the far face; 3500 typed moves its free end.
+    // shows its length from the west wall's inner face, once while both faces read the same (forum topic 509); the wall turning
+    // the corner above gives the offsets from the interior and exterior corners; a click on the length's witness end takes the
+    // far face, and each face then has its own; 3500 typed moves its free end.
     id: 'wall-temp-length',
     touches: ['architecture'],
     async run(t) {
@@ -1518,7 +1548,7 @@ export const scenes = [
       await t.wait(900);
       const dims = t.page.locator('[data-testid=wall-dims]');
       const value = async (key) => Number(await dims.locator(`[data-dim="${key}"]`).getAttribute('data-value'));
-      t.expect(Math.abs(await value('l:left') - 3.85) < 1e-6 && Math.abs(await value('l:right') - 3.85) < 1e-6, 'its length on each face, 3850 from the west wall\'s inner face to its free end');
+      t.expect(Math.abs(await value('l:left') - 3.85) < 1e-6 && await dims.locator('[data-dim="l:right"]').count() === 0, 'its length, 3850 from the west wall\'s inner face to its free end, said once');
       t.expect(await dims.locator('[data-dim="x:left"][data-target="' + top + '"]').count() === 1, 'across to the wall turning the corner above');
       t.expect(Math.abs(await value('x:left') - 2.75) < 1e-6, 'the offset from the interior corner: 2750 from its face to the top wall\'s inner face');
       const [x0, y0] = await t.planPoint(-2.5, 6);
@@ -1528,6 +1558,7 @@ export const scenes = [
       await dims.locator('[data-dim="l:left"] [data-end="ref"]').click();
       await t.wait(400);
       t.expect(Math.abs(await value('l:left') - 4.15) < 1e-6, 'a click on the witness end measures from the west wall\'s far face');
+      t.expect(Math.abs(await value('l:right') - 3.85) < 1e-6, 'the other face\'s length, now different, is shown too');
       await dims.locator('[data-dim="l:right"] [data-value-hit]').click();
       await t.page.locator('[data-field=temp-dim]').fill('3500');
       await t.page.locator('[data-field=temp-dim]').press('Enter');
@@ -1798,13 +1829,14 @@ export const scenes = [
       // Drawing a chain of walls: the second piece's angle to the first, 90° square.
       await t.keys('w', 'a');
       await t.wait(300);
-      for (const [x, y] of [[2, 3], [5, 3]]) {
+      // Below the drawing methods' palette, which stands under the tool's hint and takes the clicks it covers.
+      for (const [x, y] of [[2, 2.2], [5, 2.2]]) {
         const [px, py] = await t.planPoint(x, y);
         await t.page.mouse.move(px, py, { steps: 4 });
         await t.page.mouse.click(px, py);
         await t.wait(300);
       }
-      const [qx, qy] = await t.planPoint(5, 4.5);
+      const [qx, qy] = await t.planPoint(5, 1.6);
       await t.page.mouse.move(qx, qy, { steps: 8 });
       await t.wait(600);
       const drawn = t.page.locator('[data-testid=angle-dims-drawn]');
@@ -2069,8 +2101,9 @@ export const scenes = [
       await t.cmd('view.create', { kind: 'section', name: 'W-W', start: [1, -0.6], end: [1, 0.8], depth: 1, scale: 10 });
       await openFromBrowser(t, 'W-W', 1500);
       await t.ui({ keyPlan: false });
+      // Fitted once the engine's drawing is there: fitting before it arrives fits nothing.
+      await t.until(async () => (await t.page.locator('[data-testid=drawing] .pen-hatch').count()) > 0, 'the section hatches the brick and the floor');
       await t.fit();
-      t.expect(await t.page.locator('[data-testid=drawing] .pen-hatch').count() > 0, 'the section hatches the brick and the floor');
       await t.wait(800);
       await t.shot('wall-into-floor-section', { of: '[data-testid=drawing]', pad: 0 });
       await t.ui({ keyPlan: true });
@@ -6970,6 +7003,7 @@ export const scenes = [
       await t.ui({ selection: door, selected: [door], pane: 0 });
       await t.wait(800);
       t.expect(await t.page.locator('[data-testid=selection-to-task]').count() === 1, 'the selection card shows over the 3D');
+      await uncovered(t, '[data-testid=selection-to-task]');
       await t.page.locator('[data-testid=selection-drag]').dragTo(t.page.locator(`.gantt-row[data-task="${joinery}"]`));
       await t.wait(1200);
       sched = await t.page.evaluate(async () => (await import('/src/engine/session.ts')).query('planning.schedule'));
@@ -7164,6 +7198,7 @@ export const scenes = [
       await t.ui({ selection: null, selected: [], pane: 0 });
       await t.wait(800);
       t.expect(await t.page.locator('[data-testid=sim-card]').count() === 1, 'the card over the 3D says the day and the colours');
+      await uncovered(t, '[data-testid=sim-card]');
       await t.shot('planning-simulation');
       await t.shot('planning-simulation-bar', { of: '[data-testid=sim-bar]', pad: 0 });
       await t.page.locator('[data-testid=sim-settings-open]').click();
@@ -7975,7 +8010,8 @@ export const scenes = [
       await t.shot('wall-sweeps-3d', { of: '[data-testid=view3d]', pad: 0 });
       await t.tool('manage.profiles');
       await t.wait(800);
-      t.expect(await t.page.locator('.dialog svg.profile-preview').count() === 1, 'the profile is drawn');
+      // The dialog draws the chosen profile twice: large beside its sizes, small under the list.
+      t.expect(await t.page.locator('.dialog .dframe-material-preview svg.profile-preview').count() === 1, 'the profile is drawn');
       await t.shot('profiles', { of: '.dialog', pad: 0 });
       await t.ui({ dialog: null });
       // Decision 298: a drip band on the wall type itself, which every wall of the type then carries; its row in Wall types.
@@ -8168,6 +8204,8 @@ export const scenes = [
       await t.page.evaluate(async () => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.orbitTo({ azimuth: 1.15, pitch: -0.3, distance: 24, target: { x: 6, y: 4, z: 1.2 } }, false));
       await t.wait(1800);
       t.expect(await t.page.locator('.scope-bar').count() === 1, 'the painter is an edit mode');
+      await uncovered(t, '[data-testid=finish-painter]');
+      await uncovered(t, '.scope-bar');
       await t.shot('finish-painter');
       await t.page.locator('[data-testid=finish-painter-done]').click();
       await t.wait(400);
@@ -8196,6 +8234,8 @@ export const scenes = [
       await t.page.waitForSelector('[data-testid=finish-painter]', { timeout: 10_000 });
       await t.page.evaluate(async () => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.orbitTo({ azimuth: 0.7, pitch: -0.35, distance: 9, target: { x: 2.5, y: 1.5, z: 0 } }, false));
       await t.wait(1800);
+      await uncovered(t, '[data-testid=finish-painter]');
+      await uncovered(t, '.scope-bar');
       await t.shot('floor-edge-finish');
       await t.page.locator('[data-testid=finish-painter-done]').click();
       await t.wait(400);
@@ -8415,12 +8455,14 @@ export const scenes = [
       await t.shot('room-tag', { of: '.dialog', pad: 0 });
       // Nothing selected: every room of the plan.
       await t.ui({ dialog: null, selected: [] });
-      // Annotate → Room dimensions (decision 249): a string inside each room along each side, the doors' and windows' jambs on it.
+      // Annotate → Room dimensions (decision 249): strings inside each room, the doors' and windows' jambs on them. A new
+      // project says each length once (No duplicate strings, forum topic 415): one string across and one up in a rectangle.
       await t.button('Annotate', { exact: true });
       await t.tool('drafting.roomDimensions');
       await t.wait(1200);
       const strings = (await t.nodes()).filter((n) => n.type === 'IfcAnnotation' && n.props.room);
-      t.expect(strings.length >= 8, `room dimensions on every side of both rooms, found ${strings.length}`);
+      const perRoom = rooms.map((r) => strings.filter((n) => n.props.room === r.id).length);
+      t.expect(perRoom.every((k) => k === 2), `each room dimensioned once across and once up, found ${perRoom.join(' and ')}`);
       await t.fit();
       await t.shot('room-dimensions', { of: '[data-testid=plan]', pad: 0 });
       await t.ui({ keyPlan: true });
@@ -10863,7 +10905,7 @@ export const scenes = [
       await zonesField.fill('L, R');
       await zonesField.press('Tab');
       await t.until(async () => ((await t.call('doc.query', { name: 'analysis.loads', args: {} })).cases.find((c) => c.code === 'Q-A')?.zoneGroup ?? []).join(',') === 'L,R', 'Q-A takes the zones L and R');
-      t.expect(await dialog.locator('[data-testid=case-zone-patterns]').count() === 1, 'the zones offer their arrangements');
+      await t.until(async () => (await dialog.locator('[data-testid=case-zone-patterns]').count()) === 1, 'the zones offer their arrangements');
       await t.wait(400);
       await t.shot('loads-zones', { of: '.dialog', pad: 0 });
       await t.ui({ dialog: null });
@@ -10987,6 +11029,7 @@ export const scenes = [
       await t.wait(1500);
       await t.until(async () => (await t.page.locator('[data-testid=analysis-overlay]').count()) > 0, 'the diagram is drawn over the 3D view');
       t.expect(await t.page.locator('[data-testid=analysis-card]').count() === 1, 'the card with the picker shows');
+      await uncovered(t, '[data-testid=analysis-card]');
       // The floor is a shell (S2b, docs/plan-fem.md §10.10): its moment my in bands over it, the legend on the card.
       t.expect(run.shells?.elements === 96, `the floor is meshed into 96 shell elements (${JSON.stringify(run.shells)})`);
       await t.until(async () => (await t.page.locator('[data-testid=analysis-legend]').count()) > 0, 'the contours\' legend shows on the card');
@@ -10996,7 +11039,7 @@ export const scenes = [
       await t.page.evaluate(async () => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.orbitTo({ azimuth: 0.6, pitch: -1.05, distance: 12, target: { x: 3, y: 2, z: 3 } }, false));
       await t.wait(1200);
       await t.shot('analysis-slab', { of: '[data-testid=view3d]', pad: 0 });
-      await t.shot('analysis-legend', { of: '[data-testid=analysis-card]', pad: 6 });
+      await tallShot(t, 'analysis-legend', '[data-testid=analysis-card]');
       await t.page.evaluate(async () => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.orbitTo({ azimuth: 0.9, pitch: -0.45, distance: 15, target: { x: 3, y: 2, z: 2 } }, false));
       await t.wait(800);
       await t.page.locator('[data-testid=analysis-q-N]').click();
@@ -11022,7 +11065,7 @@ export const scenes = [
       await t.wait(700);
       await t.page.locator('[data-testid=analysis-pick]').selectOption({ index: 0 });
       await t.wait(700);
-      await t.shot('analysis-pick', { of: '[data-testid=analysis-card]', pad: 6 });
+      await tallShot(t, 'analysis-pick', '[data-testid=analysis-card]');
       // Seismic analysis (S3, docs/plan-fem.md §11): the site's values, the modes, the spectrum, the storeys, a mode swinging in 3D.
       await t.cmd('analysis.setSeismic', { code: 'P100-1/2013', ag: 0.2, tc: 1.0, importance: 'II', q: 3 });
       await t.wait(600);
@@ -11044,6 +11087,7 @@ export const scenes = [
       await t.shot('analysis-seismic', { of: '.dialog', pad: 0 });
       await seismic.locator('[data-testid=mode-animate-1]').click();
       await t.until(async () => (await t.page.locator('[data-testid=mode-card]').count()) > 0, 'the mode card shows');
+      await uncovered(t, '[data-testid=mode-card]');
       await t.until(async () => (await t.page.locator('[data-mode]').count()) > 0, 'the mode is in the 3D view\'s scene');
       t.expect(await t.page.locator('[data-mode-undeformed=ghost]').count() === 1, 'the model at rest is see-through behind the shape');
       await t.page.evaluate(async () => (await import('/src/viewport/camera.ts')).useCamera.getState().api?.orbitTo({ azimuth: 0.9, pitch: -0.45, distance: 15, target: { x: 3, y: 2, z: 2 } }, false));
@@ -12225,7 +12269,8 @@ export const scenes = [
       await t.keys('Escape');
       // A gravel bed as a subregion by its tool: the ground keeps its levels, the bed its own material.
       await t.tool('civil.subregion');
-      await clicks([[5, 17], [16, 17], [16, 25], [5, 25]]);
+      // Its far side at 24 m: the drawing methods palette covers the plan from just above it.
+      await clicks([[5, 17], [16, 17], [16, 24], [5, 24]]);
       await t.keys('Enter');
       await t.until(async () => ((await terrain())?.props.subregions ?? []).length === 1, 'the subregion tool draws a subregion');
       await t.keys('Escape');
@@ -13577,7 +13622,8 @@ export const scenes = [
       t.expect(ticked === 2, `All above ticks the first and second floors (${ticked})`);
       await t.shot('copy-to-storeys', { of: '.dialog', pad: 0 });
       await t.page.locator('.dialog .btn.primary').click();
-      await t.wait(1500);
+      // The dialog closes when the engine has made the copies.
+      await t.page.waitForSelector('.dialog.copy-storeys', { state: 'detached', timeout: 20_000 });
       const nodes = await t.nodes();
       for (const name of ['First floor', 'Second floor']) {
         const s = await t.storey(name);
@@ -13608,9 +13654,9 @@ export const scenes = [
       const sections = async () => (await t.nodes()).filter((n) => n.type === 'LapinView' && n.props.kind === 'section');
       const before = (await sections()).length;
       await t.tool('view.section');
-      // Inside the house, so every click lands on the plan as it is fitted.
+      // Inside the house and below the tool's hint and length box, so every click lands on the plan as it is fitted.
       const [x1, y1] = await t.planPoint(6.2, 0.8);
-      const [x2, y2] = await t.planPoint(6.2, 7.2);
+      const [x2, y2] = await t.planPoint(6.2, 6);
       const [x3, y3] = await t.planPoint(8.5, 4);
       await t.page.mouse.move(x1, y1, { steps: 4 });
       await t.page.mouse.click(x1, y1);
@@ -13904,7 +13950,7 @@ export const scenes = [
       await t.wait(1500);
       await t.shot('view-xray', { of: '[data-testid=view3d]', pad: 0 });
       await t.tool('view.xray');
-      t.expect(await style() === 'edges', 'and off again, back to shaded with edges');
+      t.expect(await style() === 'wireframe', 'and off again, back to the wireframe it was switched on over (decision 3873)');
       // A dialog moves by its title bar (report #140, shell/dialogDrag.ts): dragged with the mouse it moves, never out of the window; a double click recentres it.
       await t.ui({ dialog: 'displayQuality' });
       await t.wait(800);
@@ -14370,6 +14416,8 @@ export const scenes = [
       await t.fresh();
       const s = await t.storey();
       for (const [x1, y1, x2, y2] of [[0, 0, 12, 0], [12, 0, 12, 8], [12, 8, 0, 8], [0, 8, 0, 0], [7, 0, 7, 8]]) await t.cmd('architecture.addWall', { storeyId: s, x1, y1, x2, y2 });
+      // The open ground floor plan would switch to the new view, its only floor plan, and frame it before the crop: made while 3D is up.
+      await t.ui({ view: '3d' });
       const plan = (await t.cmd('view.create', { kind: 'plan', storeyId: s, name: 'West wing 1:50', scale: 50 })).id;
       await t.cmd('drafting.addDimension', { viewId: plan, a: [0, 0], b: [7, 0], at: [0, -1.2] });
       await t.cmd('drafting.addDimension', { viewId: plan, a: [7, 8], b: [12, 8], at: [7, 9.2] });
@@ -14444,7 +14492,8 @@ export const scenes = [
       await t.fit();
       // The tool, then a rectangle round the south-west corner: two opposite corners.
       await t.tool('view.callout');
-      for (const [px, py] of [[-0.6, -0.6], [1.2, 1.0]]) {
+      // The first corner above the zoom button in the view's bottom left.
+      for (const [px, py] of [[-0.6, -0.4], [1.2, 1.0]]) {
         const [x, y] = await t.planPoint(px, py);
         await t.page.mouse.click(x, y);
         await t.wait(300);
@@ -14798,9 +14847,10 @@ export const scenes = [
       const onStair = await walkFrom(10.5, 0.4, Math.PI / 2, 'w', 1500, -0.3);
       t.expect(onStair.z > 1.9, `a stair takes the walker up (eye at ${onStair.z.toFixed(2)})`);
       await t.shot('room-walk-stair', { of: '[data-testid=view3d]', pad: 0 });
-      // Walking is by frames: a busy machine draws fewer, so the walker is given time to reach the top.
-      await page.keyboard.down('w'); await t.wait(2500); await page.keyboard.up('w'); await t.wait(600);
-      if ((await camera()).z <= 3.5) { await page.keyboard.down('w'); await t.wait(2000); await page.keyboard.up('w'); await t.wait(600); }
+      // Walking is by frames, so how far a held W gets depends on the machine, and past the top the walker falls: held until the eye is up.
+      await page.keyboard.down('w');
+      await t.until(async () => (await camera()).z > 3.5, 'the walker climbing', 30_000);
+      await page.keyboard.up('w'); await t.wait(600);
       const top = await camera();
       t.expect(top.z > 3.5, `up to the stair's top (eye at ${top.z.toFixed(2)})`);
       // F flies: through the wall.
@@ -15343,9 +15393,10 @@ export const scenes = [
       await t.shot('quad-sheet-view', { of: '[data-testid=quad]', pad: 12 });
       await t.page.keyboard.press('Escape');
       await t.wait(200);
-      // On the bare paper: the sheet and its title block.
-      await t.page.mouse.move(svg.x + svg.width * 0.1, svg.y + svg.height * 0.12, { steps: 3 });
-      await t.page.mouse.click(svg.x + svg.width * 0.1, svg.y + svg.height * 0.12, { button: 'right' });
+      // On the bare paper: the sheet and its title block. Measured on the paper, since the sheet's toolbar is docked over the view's top.
+      const paper = await t.page.locator('[data-testid=sheet] .paper-sheet').boundingBox();
+      await t.page.mouse.move(paper.x + paper.width * 0.1, paper.y + paper.height * 0.12, { steps: 3 });
+      await t.page.mouse.click(paper.x + paper.width * 0.1, paper.y + paper.height * 0.12, { button: 'right' });
       await t.page.waitForSelector('[data-testid=quad]', { timeout: 5_000 });
       t.expect(await has('quad.sheet.annotate') && await has('quad.sheet.titleBlock') && await has('quad.sheet.pdf'), 'on the paper, the sheet\'s own commands');
       t.expect(await t.page.locator('[data-testid=quad-place]').count() === 0, 'for the sheet, not a view');
@@ -15982,6 +16033,7 @@ export const scenes = [
       await t.until(async () => Number(await t.page.locator('[data-scan-deviation]').first().getAttribute('data-scan-deviation').catch(() => 0) ?? 0) > 1000, 'the colour map is drawn in 3D');
       await t.ui({ dialog: null });
       await t.wait(1200);
+      await uncovered(t, '[data-testid=scan-card]');
       await t.shot('scan-deviation-map', { of: '[data-testid=view3d]', pad: 0 });
       // The properties panel keeps the wall's figures for this session.
       await t.ui({ selection: a, selected: [a] });
@@ -16466,7 +16518,9 @@ export const scenes = [
       const asks = await page.locator('[data-testid=command-line]').innerText();
       t.expect(/500 mm/.test(asks), `OFFSET shows its distance in millimetres (it says: ${asks.replace(/\s+/g, ' ').slice(0, 120)})`);
       await t.keys('Escape', 'Escape');
-      // A line in the 3D view, on the ground floor's level.
+      // A line in the 3D view, on the ground floor's level, drafted as the command line's (Direct input, on in 3D until switched off,
+      // draws Line SketchUp's way: decision 3800).
+      await t.page.evaluate(async () => (await import('/src/app/display.ts')).toggleDirectInput(true));
       await open3d(t);
       const before = (await t.nodes()).filter((n) => n.props.predefinedType === 'DRAFT').length;
       await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
@@ -18976,7 +19030,7 @@ export const scenes = [
       await t.cmd('sheet.addScaleBar', { viewId: paper, at: [0.09, 0.085], viewportId: placed.viewportId });
       await t.wait(1200);
       await t.fit();
-      await t.shot('sheet-annotations', { of: '.view-pane:has([data-testid=paper-back])', pad: 0 });
+      await t.shot('sheet-annotations', { of: '.view-area:has([data-testid=paper-back])', pad: 0 });
       // Back on the sheet: they print with it.
       await t.page.locator('[data-testid=paper-back]').click();
       await t.page.waitForSelector('[data-testid=sheet] .paper-sheet', { timeout: 10_000 });
@@ -19202,7 +19256,7 @@ export const scenes = [
       t.expect(info.cells[4][1].shown === '52.55' && info.cells[3][2].rs === 2, 'the engine works out the total and keeps the merge');
       await t.wait(1000);
       await t.fit();
-      await t.shot('drafting-table', { of: '.view-pane:has([data-testid=paper-back])', pad: 0 });
+      await t.shot('drafting-table', { of: '.view-area:has([data-testid=paper-back])', pad: 0 });
       // The sheet itself draws it.
       const drawn = await t.call('doc.query', { name: 'sheet.drawing', args: { id: sheet.id } });
       const texts = drawn.pens.flatMap((p) => p.texts ?? []).map((x) => x.text);
@@ -19386,7 +19440,7 @@ export const scenes = [
       await t.fit();
       const info = await t.call('doc.query', { name: 'drafting.table', args: { id: table.id } });
       t.expect(info.parts === 3, 'ten rooms four a part: three parts');
-      await t.shot('drafting-table-long', { of: '.view-pane:has([data-testid=paper-back])', pad: 0 });
+      await t.shot('drafting-table-long', { of: '.view-area:has([data-testid=paper-back])', pad: 0 });
     },
   },
   {
@@ -20557,6 +20611,8 @@ export const scenes = [
         await dialog.locator('[data-installed-extension="ro.ciuntucbimstudio.mobilier-living"]').getByRole('button', { name: 'My furniture…' }).click();
         const library = t.page.locator('[data-dialog=furniture-library]');
         await library.waitFor({ timeout: 10_000 });
+        // The list beside it chooses the one entry whose card shows.
+        await library.locator('[data-item][data-label="Comodă TV nuc"]').click();
         await library.locator('[data-library-entry="Comodă TV nuc"]').waitFor({ timeout: 10_000 });
         await t.wait(500);
         await t.shot('extensions-my-furniture', { of: '[data-dialog=furniture-library]', pad: 0 });
@@ -20871,7 +20927,8 @@ export const scenes = [
         await t.wait(300);
         // Two walls drawn in the plan, as a user draws them: start, a corner, the end.
         await t.tool('architecture.wall');
-        for (const [x, y] of [[0, 0], [5, 0], [5, 4]]) {
+        // 3 m up: a farther corner lies under the tool's length box.
+        for (const [x, y] of [[0, 0], [5, 0], [5, 3]]) {
           const [px, py] = await t.planPoint(x, y);
           await page.mouse.move(px, py, { steps: 3 });
           await page.mouse.click(px, py);
@@ -21531,7 +21588,8 @@ export const scenes = [
       }
       t.expect(failures.length === 0, `overlays meet or leave their view:\n  ${failures.join('\n  ')}`);
       // The check is only worth something while it sees the overlays: the mode card, the error, Zoom, the selection toolbar, the hotbar and the missions at least.
-      for (const n of ['hud-card', 'error', 'view-zoom', 'sel-mini-bar', 'hotbar', 'mission-pill', 'replay-bar', 'hud-hint', 'hud-map', 'view-toolbar']) t.expect(everShown.has(n), `the overlay ${n} was on the screen and measured (saw: ${[...everShown].join(', ')})`);
+      // The other languages' one window selects nothing, so never shows the selection toolbar, and its views are too small for the key plan.
+      for (const n of ['hud-card', 'error', 'view-zoom', 'sel-mini-bar', 'hotbar', 'mission-pill', 'replay-bar', 'hud-hint', 'hud-map', 'view-toolbar'].filter((n) => full || (n !== 'sel-mini-bar' && n !== 'hud-map'))) t.expect(everShown.has(n), `the overlay ${n} was on the screen and measured (saw: ${[...everShown].join(', ')})`);
     },
   },
   {
@@ -21999,14 +22057,15 @@ export const scenes = [
       // The window's title names the project, with a dot while it holds unsaved changes (forum topic 257).
       t.expect(/House/.test(await t.page.title()) && !(await t.page.title()).includes('•'), `the project is saved after the issue (${await t.page.title()})`);
       await t.shot('cde-issued', { of: '.dialog', pad: 0 });
-      await t.button('Close', { exact: true });
+      // The dialog's own cross: the view tabs' close marks are buttons named Close too.
+      await t.page.locator('.dialog-head button[title=Close]').click();
       await t.tool('manage.projectFolder');
       await t.page.waitForSelector('[data-testid=cde-issues]', { timeout: 10_000 });
       await t.page.locator('[data-testid=cde-issues] tbody tr button.link').first().click();
       await t.wait(400);
       t.expect((await t.page.locator('[data-testid=cde-storage]').innerText()).match(/\d/) != null, 'the size the issues take in the project file is shown');
       await t.shot('cde-issues', { of: '.dialog', pad: 0 });
-      await t.button('Close', { exact: true });
+      await t.page.locator('.dialog-head button[title=Close]').click();
       // The same sheet again: Issue… proposes a new revision of issue 1 (decision 824), P02, "New issue" still a choice.
       await t.wait(300);
       await t.tool('manage.issue');
@@ -23879,7 +23938,8 @@ export const scenes = [
       const length = (m) => page.evaluate(async (m) => (await import('/src/engine/unitsStore.ts')).formatLength(m), m);
       await t.tool('architecture.wall');
       t.expect(await page.locator('[data-place3d=chip]').count() === 1, 'the wall tool works in 3D');
-      await look({ x: 1.5, y: 1.5, z: 0.5 }, -Math.PI * 0.7, -0.6, 10);
+      // Aimed high enough that the floor's corner lies below the drawing methods palette, which takes its click.
+      await look({ x: 1.5, y: 1.5, z: 1.5 }, -Math.PI * 0.7, -0.6, 10);
       const c0 = await screen({ x: 0, y: 0, z: 0 });
       await page.mouse.move(c0.x + 3, c0.y - 2, { steps: 6 });
       await t.wait(500);
@@ -24365,7 +24425,8 @@ export const scenes = [
       await click(2.9, 0.95);
       // The circle: its radius.
       await click(10 + 1.2 * Math.SQRT1_2, 1.5 + 1.2 * Math.SQRT1_2);
-      await click(12.4, 3.6);
+      // Below the tool's length box.
+      await click(12.4, 2.6);
       // Two points on nothing: an aligned dimension.
       await click(0, -2.6);
       await click(4.5, -3.1);
@@ -25052,9 +25113,9 @@ export const scenes = [
       await t.cmd('drafting.addDimension', { viewId: `plan:${storey}`, pts: [[0, 0], [2.55, 0], [3.45, 0], [8.9, 0], [10.1, 0], [12, 0]], at: [6, -1.4], dir: [1, 0] });
       await t.ui({ selection: null, selected: [], keyPlan: false });
       await t.page.evaluate(async () => (await import('/src/viewport/zoom.ts')).zoomHost()?.zoomWindow({ x: -0.5, y: -2.4 }, { x: 12.5, y: 1.2 }));
-      await t.wait(800);
       const plan = t.page.locator('[data-testid=plan]');
-      t.expect(await plan.locator('text', { hasText: /^1500$/ }).count() === 1, 'the window\'s height under its segment');
+      await t.until(async () => (await plan.locator('text', { hasText: /^1500$/ }).count()) === 1, 'the window\'s height under its segment');
+      await t.wait(800);
       t.expect(await plan.locator('text', { hasText: /^2100$/ }).count() === 1, 'the door\'s height under its segment');
       const [x0, y0] = await t.planPoint(-0.5, 1.0);
       const [x1, y1] = await t.planPoint(12.5, -2.3);
@@ -25483,7 +25544,7 @@ export const scenes = [
             await t.page.evaluate(async (l) => (await import('/src/i18n/index.ts')).setLang(l), lang);
             await t.wait(300);
             const bad = await t.page.evaluate(() => {
-              const dlg = document.querySelector('.dialog[data-dialog=furniture-types], [data-dialog=furnitureTypes] .dialog');
+              const dlg = document.querySelector('[data-dialog=furniture-types] .dialog');
               const out = [];
               for (const head of dlg.querySelectorAll('.furniture-new, .furniture-edit-head')) {
                 const kids = [...head.children].filter((e) => e.getBoundingClientRect().width > 0);
@@ -25641,7 +25702,8 @@ export const scenes = [
       await t.ui({ selected: outline, selection: outline[0] });
       await t.wait(600);
       await t.tool('drafting.convert');
-      await page.waitForSelector('[data-dialog=convert]', { timeout: 10_000 });
+      // The dialog opens at once and lists its targets when the engine answers.
+      await page.waitForSelector('[data-field=convert-converter] optgroup', { state: 'attached', timeout: 10_000 });
       const groups = await page.locator('[data-field=convert-converter] optgroup').evaluateAll((els) => els.map((e) => e.getAttribute('label')));
       t.expect(groups.length >= 4, `the targets are grouped by module (${groups.join(', ')})`);
       await page.locator('[data-field=convert-converter]').selectOption('roof');
@@ -26929,10 +26991,13 @@ export const scenes = [
       const drafted = async () => (await t.nodes()).filter((n) => n.props.viewId === boardId && n.props.shape).length;
       await bar.locator('[data-sketch-tool=LINE]').click();
       const box = await page.locator('[data-testid=view3d]').boundingBox();
-      await page.mouse.move(box.x + box.width * 0.58, box.y + box.height * 0.2);
-      await page.mouse.click(box.x + box.width * 0.58, box.y + box.height * 0.2);
-      await page.mouse.move(box.x + box.width * 0.78, box.y + box.height * 0.2);
-      await page.mouse.click(box.x + box.width * 0.78, box.y + box.height * 0.2);
+      // Just under the sketch bar and its note, over the view.
+      const note = await page.locator('[data-testid=part-sketch-defaults]').boundingBox();
+      const y = note.y + note.height + 16;
+      await page.mouse.move(box.x + box.width * 0.58, y);
+      await page.mouse.click(box.x + box.width * 0.58, y);
+      await page.mouse.move(box.x + box.width * 0.78, y);
+      await page.mouse.click(box.x + box.width * 0.78, y);
       await t.until(async () => (await drafted()) === before + 1, 'two clicks with Line draw a line on the sketch');
       await t.wait(600);
       await t.shot('studio-part-sketch-line', { of: '[data-testid=view3d]', pad: 0 });
@@ -27509,7 +27574,8 @@ export const scenes = [
       // Snap and Polar off: the points land where they are clicked.
       for (const sel of ['[data-testid=snap-toggle]', '.cad-toggle:text-is("POLAR")']) { const b = page.locator(sel); if (/\bon\b/.test(await b.getAttribute('class') ?? '')) await b.click(); }
       await bar.locator('[data-sketch-tool=SPLINE]').click();
-      const P = [[0.34, 0.5], [0.4, 0.36], [0.52, 0.32], [0.58, 0.43], [0.68, 0.33], [0.78, 0.46], [0.72, 0.62], [0.55, 0.67], [0.4, 0.62]];
+      // All below the sketch bar, which stands lower while the tool's hint shows.
+      const P = [[0.34, 0.5], [0.4, 0.43], [0.52, 0.41], [0.58, 0.52], [0.68, 0.41], [0.78, 0.46], [0.72, 0.62], [0.55, 0.67], [0.4, 0.62]];
       await click(...P[0]);
       await click(0.5, 0.8);
       await typed('U');
@@ -28254,7 +28320,7 @@ export const scenes = [
       // The wall and the new segment's first point (2, 5) on the screen, below the drawing methods palette: Fit frames the wall alone
       // and leaves that point above the view. Fit first, so the plan's framing as it opens is over before the window is zoomed to.
       await t.fit();
-      await page.evaluate(async () => (await import('/src/viewport/zoom.ts')).zoomHost()?.zoomWindow({ x: -1, y: -2 }, { x: 8, y: 9 }));
+      await page.evaluate(async () => (await import('/src/viewport/zoom.ts')).zoomHost()?.zoomWindow({ x: -1, y: -1 }, { x: 8, y: 11 }));
       await t.wait(400);
       await t.keys('w', 'a');
       await t.wait(300);
@@ -28963,7 +29029,7 @@ export const scenes = [
       await t.wait(500);
       t.expect((await t.page.locator('[data-testid=refs-list] tbody').innerText()).includes('Fire safety permit'), 'the permits folder lists the permit');
       await t.shot('reference-documents', { of: '.dialog', pad: 0 });
-      await t.page.getByRole('button', { name: 'Close', exact: true }).click();
+      await t.page.locator('.dialog [data-action=dialog-close]').click();
       await t.wait(500);
       t.expect(await t.page.locator('[data-testid=refs-expiring]').count() === 1, 'the status bar counts the permit that expires within 30 days');
       await t.shot('reference-expiring', { of: 'footer.status', pad: 0 });

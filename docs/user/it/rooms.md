@@ -67,7 +67,7 @@ I colori vengono disegnati sotto i muri, gli arredi e le aperture delle porte, c
 - Eseguilo di nuovo su un locale per rifarne le catene, per esempio dopo aver aggiunto una porta. Le vecchie catene vengono sostituite, non raddoppiate.
 - I lati molto corti, sotto i 30 cm, sono esclusi. Modifica o elimina qualsiasi catena come una disegnata a mano.
 
-![Due locali quotati all’interno: la catena di ogni lato, con la porta e le finestre](shots/room-dimensions.webp)
+![Due locali quotati all’interno: ogni lunghezza indicata una volta, con la porta e le finestre sulle catene](shots/room-dimensions.webp)
 
 ## Finiture dei locali
 

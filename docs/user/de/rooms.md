@@ -67,7 +67,7 @@ Die Farben werden unter den Wänden, der Möblierung und den Türaufschlägen ge
 - Führen Sie es für einen Raum erneut aus, um seine Ketten neu zu erzeugen, etwa nach dem Einfügen einer Tür. Die alten Ketten werden ersetzt, nicht verdoppelt.
 - Sehr kurze Seiten unter 30 cm werden ausgelassen. Jede Kette lässt sich wie eine von Hand gezeichnete bearbeiten oder löschen.
 
-![Zwei innen bemaßte Räume: die Kette jeder Seite mit Tür und Fenstern](shots/room-dimensions.webp)
+![Zwei innen bemaßte Räume: jede Länge einmal angegeben, mit Tür und Fenstern in den Ketten](shots/room-dimensions.webp)
 
 ## Raumbekleidungen
 

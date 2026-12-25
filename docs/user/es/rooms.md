@@ -67,7 +67,7 @@ Los colores se dibujan bajo los muros, el mobiliario y los giros de las puertas,
 - Vuelve a ejecutarlo en una habitación para rehacer sus cadenas, por ejemplo después de añadir una puerta. Las cadenas antiguas se sustituyen, no se duplican.
 - Los lados muy cortos, de menos de 30 cm, se dejan fuera. Cualquier cadena se edita o se borra como una dibujada a mano.
 
-![Dos habitaciones acotadas por dentro: la cadena de cada lado, con la puerta y las ventanas](shots/room-dimensions.webp)
+![Dos habitaciones acotadas por dentro: cada medida una sola vez, con la puerta y las ventanas en las cadenas](shots/room-dimensions.webp)
 
 ## Acabados de habitaciones
 

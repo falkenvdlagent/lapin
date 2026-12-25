@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import { GripVertical, ListPlus } from 'lucide-react';
 import { useUi } from '../../app/store';
 import { useSession } from '../../engine/session';
+import { Docked } from '../../shell/OverlayDock';
 import { DRAG_TYPE, elementIds, tasksOf } from './links';
 import { assignSelection, usePlanning } from './schedule';
 
@@ -20,16 +21,18 @@ export function SelectionToTask() {
   if (!gantt || !ids.length || !data?.tasks.length) return null;
   const inTasks = ids.length === 1 ? tasksOf(data.tasks, ids[0]) : [];
   return (
-    <div className="sel-card task-drag" role="region" aria-label="Selection to a task" data-testid="selection-to-task">
-      <div className="task-drag-handle" draggable title="Drag onto a task's row in the Gantt; hold Shift when you drop to take them out of it"
-        onDragStart={(e) => { e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids)); e.dataTransfer.setData('text/plain', `${ids.length}`); e.dataTransfer.effectAllowed = 'copyMove'; }}
-        data-testid="selection-drag">
-        <GripVertical size={14} />
-        <span>{`${ids.length} selected`}</span>
-        <span className="muted small">drag onto a task</span>
+    <Docked at="bl" order={5}>
+      <div data-overlay="selection-to-task" className="sel-card task-drag" role="region" aria-label="Selection to a task" data-testid="selection-to-task">
+        <div className="task-drag-handle" draggable title="Drag onto a task's row in the Gantt; hold Shift when you drop to take them out of it"
+          onDragStart={(e) => { e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(ids)); e.dataTransfer.setData('text/plain', `${ids.length}`); e.dataTransfer.effectAllowed = 'copyMove'; }}
+          data-testid="selection-drag">
+          <GripVertical size={14} />
+          <span>{`${ids.length} selected`}</span>
+          <span className="muted small">drag onto a task</span>
+        </div>
+        {inTasks.length > 0 && <span className="muted small" data-no-i18n>{inTasks.map((t) => t.name).join(', ')}</span>}
+        <button type="button" className="link" onClick={assignSelection}><ListPlus size={13} />Add to task…<kbd data-no-i18n>TA</kbd></button>
       </div>
-      {inTasks.length > 0 && <span className="muted small" data-no-i18n>{inTasks.map((t) => t.name).join(', ')}</span>}
-      <button type="button" className="link" onClick={assignSelection}><ListPlus size={13} />Add to task…<kbd data-no-i18n>TA</kbd></button>
-    </div>
+    </Docked>
   );
 }

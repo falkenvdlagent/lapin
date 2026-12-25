@@ -58,6 +58,7 @@ export function OverlayDocks() {
     const area = root.current?.parentElement;
     const el = root.current;
     if (!area || !el) return;
+    const top = el.querySelector<HTMLElement>('.odock-top');
     let raf = 0;
     const measure = () => {
       raf = 0;
@@ -69,13 +70,17 @@ export function OverlayDocks() {
         if (over) dock.setAttribute('data-squeezed', '');
         return over !== was;
       };
-      const top = el.querySelector<HTMLElement>('.odock-top');
-      if (top) check(top, 0.5);
+      if (top) {
+        check(top, 0.5);
+        // What the top stacks take, so a tall card of the bottom left can keep under them and scroll (theme.css).
+        el.style.setProperty('--dock-top-h', `${top.offsetHeight}px`);
+      }
       for (const dock of el.querySelectorAll<HTMLElement>('.odock-bl,.odock-bc,.odock-br')) check(dock, SQUEEZE_AT);
     };
     const queue = () => { if (!raf) raf = requestAnimationFrame(measure); };
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(queue);
     ro?.observe(area);
+    if (top) ro?.observe(top);
     const mo = new MutationObserver((records) => { if (records.some((r) => r.type === 'childList' || r.target !== el)) queue(); });
     mo.observe(el, { childList: true, subtree: true });
     queue();

@@ -272,8 +272,8 @@ export function commands(): CommandDef[] {
 
 export const findCommandDef = (id: string) => commands().find((c) => c.id === id) ?? null;
 
-/** The command line's names, each with the command it is. */
-export const cliNames = () => COMMANDS.flatMap((c) => c.names.map((name) => ({ name, command: c.names[0] })));
+/** The command line's names a shortcut's letters wait for, each with the command it is. */
+export const cliNames = () => COMMANDS.filter((c) => !c.yieldsToShortcuts).flatMap((c) => c.names.map((name) => ({ name, command: c.names[0] })));
 
 let memo: { state: unknown; map: Keymap; bindings: Record<string, Binding[]> } | null = null;
 

@@ -1629,7 +1629,7 @@ export const roleLabel = (r: string) => ({ draft: 'construction', endProfile: 'e
 
 export type Starter = () => Step | null | void | Promise<Step | null | void>;
 /** A command: its words, its label, how it starts, and what it lets one choose while it runs (TAG's field), shown in the command line's bar. */
-export interface CommandDef { names: string[]; label: string; start: Starter; options?: ComponentType; /** Its geometry methods (PLINE's Line or Arc), also in the methods palette (decision 1021). */ methods?: DrawMethods }
+export interface CommandDef { names: string[]; label: string; start: Starter; options?: ComponentType; /** Its geometry methods (PLINE's Line or Arc), also in the methods palette (decision 1021). */ methods?: DrawMethods; /** Its words are typed whole only with the line taking all typing (`): a shortcut's letters do not wait for them. */ yieldsToShortcuts?: boolean }
 export const COMMANDS: CommandDef[] = [
   { names: ['LINE', 'L'], label: 'Line', start: line },
   { names: ['PLINE', 'PL'], label: 'Polyline', start: pline },
@@ -1663,7 +1663,8 @@ export const COMMANDS: CommandDef[] = [
   { names: ['HATCHDRAW', 'HATCHPOINTS'], label: 'Hatch by points', start: () => hatch(true) },
   { names: ['TEXT', 'T', 'DT', 'MTEXT'], label: 'Text', start: text },
   { names: ['LAYER', 'LA'], label: 'Layer', start: layer },
-  { names: ['MARQUEE'], label: 'Marquee', start: marquee },
+  // Starting with MA, its word would make Match properties wait; MQ is its shortcut.
+  { names: ['MARQUEE'], label: 'Marquee', start: marquee, yieldsToShortcuts: true },
   // HELP: Space ends a typed word, so the word is asked for after it (HELP ↵ SWEEP1 ↵); `HELP SWEEP1` pasted or `?SWEEP1` also work.
   { names: ['HELP', '?'], label: 'Help', start: helpStart },
 ];

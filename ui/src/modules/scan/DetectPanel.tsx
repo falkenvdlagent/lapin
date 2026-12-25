@@ -325,8 +325,9 @@ export function DetectPanel() {
                 <div className="scan-exterior" data-testid="scan-exterior">
                   <p className="small"><b data-no-i18n>{lone.length}</b> <span>{lone.length === 1 ? 'exterior wall seen from one side only. Its thickness?' : 'exterior walls seen from one side only. Their thickness?'}</span></p>
                   <div className="row small">
+                    {/* Enter only keeps the thickness: left unprevented, the dialog presses Accept selected with it. */}
                     <input className="num" type="number" min={30} max={1500} step={10} value={thick} placeholder="mm" data-testid="scan-exterior-input"
-                      onChange={(e) => setThick(e.target.value)} onBlur={commitThickness} onKeyDown={(e) => { if (e.key === 'Enter') commitThickness(); }} />
+                      onChange={(e) => setThick(e.target.value)} onBlur={commitThickness} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitThickness(); } }} />
                     <span>mm</span>
                     {s.exteriorThickness != null && <span className="scan-verdict-ok" data-no-i18n>✓ {formatMm(s.exteriorThickness)}</span>}
                     <span className="muted small">Asked once for this batch; used for all of them.</span>

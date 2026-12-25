@@ -150,7 +150,7 @@ En rak vägg förenad med en svängd mäter sin längd till den svängda väggen
 
 ![En väggs temporära mått: tvärs över till väggarna på vardera sidan, längs med till väggen dess ände löper emot](shots/wall-temp-dimensions.webp)
 
-![En mellanväggs längd på vardera ytan från väggen den förenas med, och dess avstånd från innerhörnet](shots/wall-temp-length.webp)
+![En mellanväggs längd från väggen den förenas med, visad en gång eftersom båda ytorna har samma mått, och dess avstånd från innerhörnet](shots/wall-temp-length.webp)
 
 #### Vinkelmässiga temporära mått
 

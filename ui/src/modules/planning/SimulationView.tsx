@@ -16,6 +16,7 @@ import { notify, useUi } from '../../app/store';
 import { execute, query, useSession } from '../../engine/session';
 import type { NodeDto } from '../../engine/protocol';
 import { setLooks } from '../../platform/looks';
+import { Docked } from '../../shell/OverlayDock';
 import { dayOf, showDate } from './gantt';
 import { openGantt } from './schedule';
 import {
@@ -225,10 +226,12 @@ export function SimulationCard() {
   if (!on || !timeline || day == null || view === 'sheet' || view === 'schedule') return null;
   const tally = counts(timeline, day);
   return (
-    <div className="sel-card sim-card" role="status" aria-label="4D simulation" data-testid="sim-card">
-      <b data-no-i18n>{showDate(isoOf(day))}</b>
-      <Legend look={timeline.look} tally={tally} baseline={timeline.baseline} />
-    </div>
+    <Docked at="bl" order={2}>
+      <div data-overlay="sim-card" className="sel-card sim-card" role="status" aria-label="4D simulation" data-testid="sim-card">
+        <b data-no-i18n>{showDate(isoOf(day))}</b>
+        <Legend look={timeline.look} tally={tally} baseline={timeline.baseline} />
+      </div>
+    </Docked>
   );
 }
 
