@@ -574,13 +574,17 @@ public class Ec2SpainGuideTests
         // and Table 7.1.1.a's wmax of the aggressive classes (0.2 mm for XS1, XS2, XD1-XD3 and XA1; 0.1 mm for XS3 and XA2;
         // XA3, which the table does not print, 0.1 mm) and the least bar of a footing (12 mm, not 8, §9.6 page 148). The values the guide is silent on (the creep coefficient, the tie force,
         // the flange shear coefficients, the axial stress's k1, αct) stay the recommended ones, so nothing is invented for Spain.
+        // The cover's Δcdev and aggregate limit are the recommended ones too (§1.3 pages 6-7). The cover differs in cmin,dur, read
+        // by cement and fck from Tables 4.1.3.a and b (page 44) instead of Table 4.4N, in the least cnom by the aggregate (0.8 and
+        // 1.25, eq. 1.2) and in the floors on the ground (0 on blinding, 70 mm against soil: Anejo 19, 4.4.1.3(4)).
         var expected = ConcreteNdp.RecommendedProfile with
         {
             Name = "es", Label = "Código Estructural, Anejo 19 (Spain)", Norm = "CodE A19",
             CotThetaMax = 2.0,
             WmaxXd1 = 0.2, WmaxXd2 = 0.2, WmaxXd3 = 0.2, WmaxXs1 = 0.2, WmaxXs2 = 0.2, WmaxXs3 = 0.1,
             WmaxXa1 = 0.2, WmaxXa2 = 0.1, WmaxXa3 = 0.1,
-            FootingBarMin = 12,
+            FootingBarMin = 12, CoverStructuralClasses = 0, CoverCementTables = 1, CoverBlinding = 0, CoverSoil = 70,
+            CoverAggregateRatio = 0.8, CoverAggregateRatioHorizontal = 1.25,
         };
         Assert.Equal(expected, Es);
     }

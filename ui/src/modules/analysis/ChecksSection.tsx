@@ -280,7 +280,7 @@ function MasonryWalls({ storey }: { storey: string }) {
   );
 }
 
-/** The project's design values: the concrete cover, bars, exposure class and fyk, the masonry's fvk0 and γM, the timber's service class. Empty is the default again. */
+/** The project's design values: the concrete cover (or its derivation from EN 1992-1-1 4.4.1), bars, exposure class and fyk, the masonry's fvk0 and γM, the timber's service class. Empty is the default again. */
 function DesignValues() {
   const o = useAnalysis<DesignOptionsDto>('analysis.designOptions');
   if (!o) return null;
@@ -309,6 +309,50 @@ function DesignValues() {
             <option value="steel">The bars' steel</option>
           </select>
           {own.fykFrom === 'steel' && <span className="muted" data-no-i18n>{o.steel}: {o.steelFyk != null ? `${Math.round(o.steelFyk / 1e6)} MPa` : '—'}</span>}
+        </label>
+        <label className="row small" title="Where the concrete checks take the cover to the stirrups from: the Cover field above, or EN 1992-1-1 4.4.1's cnom = cmin + Δcdev worked out from the exposure class, the strength, the bar and the working life (rounded up to 5 mm; fire resistance is not read). The run's notes give the working">
+          <span>Cover from</span>
+          <select aria-label="Cover from" data-testid="design-coverFrom" value={(own.coverFrom as string | undefined) ?? ''} onChange={(e) => set('coverFrom', e.target.value === '' ? null : e.target.value)}>
+            <option value="">Default (the Cover field)</option>
+            <option value="setting">The Cover field</option>
+            <option value="design">The design (EN 1992-1-1 4.4.1)</option>
+          </select>
+        </label>
+        <label className="row small" title="The execution control that sets the allowance for deviation Δcdev when the cover comes from the design (4.4.1.3): the recommended 10 mm normally, 5 mm in situ under a quality system that measures the cover, 0 for precast with accurate measurement where members out of tolerance are rejected; the concrete NDP profile can give other values">
+          <span>Execution control</span>
+          <select aria-label="Execution control" data-testid="design-coverControl" value={(own.coverControl as string | undefined) ?? ''} onChange={(e) => set('coverControl', e.target.value === '' ? null : e.target.value)}>
+            <option value="">Default (normal control)</option>
+            <option value="normal">Normal control</option>
+            <option value="inSitu">In situ, cover measured</option>
+            <option value="precast">Precast, measured, out-of-tolerance rejected</option>
+          </select>
+        </label>
+        <label className="row small" title="The concrete's quality control (EN 1992-1-1 Table 4.3N): special quality control of the production takes the structural class one lower">
+          <span>Concrete quality control</span>
+          <select aria-label="Concrete quality control" data-testid="design-concreteQuality" value={(own.concreteQuality as string | undefined) ?? ''} onChange={(e) => set('concreteQuality', e.target.value === '' ? null : e.target.value)}>
+            <option value="">Default (normal control)</option>
+            <option value="normal">Normal control</option>
+            <option value="special">Special control</option>
+          </select>
+        </label>
+        <label className="row small" title="The cement Spain's cover tables read cmin,dur by, when the cover comes from the design under the es profile (Código Estructural Tables 44.2.1.1 and 44.4, the guide's 4.1.3.a and b). Additions are silica fume over 6 % or fly ash over 20 %. The default reads other cements, which never take less cover">
+          <span>Cement</span>
+          <select aria-label="Cement" data-testid="design-cement" value={(own.cement as string | undefined) ?? ''} onChange={(e) => set('cement', e.target.value === '' ? null : e.target.value)}>
+            <option value="">Default (other cements)</option>
+            <option value="other">Other cements</option>
+            <option value="cemI" data-no-i18n>CEM I</option>
+            <option value="iiBsBp">CEM II/B-S or B-P</option>
+            <option value="blended">CEM III, CEM IV, CEM II/B-V or A-D, or additions</option>
+          </select>
+        </label>
+        <label className="row small" title="What the footings are cast on. When the cover comes from the design, prepared ground or the soil itself works their cover out in place of the Footing cover field, with at least the minimum cover of EN 1992-1-1 4.4.1.3(4): 40 mm on prepared ground and 75 mm against the soil recommended, 0 and 70 mm in Spain">
+          <span>Footings cast on</span>
+          <select aria-label="Footings cast on" data-testid="design-footingCastOn" value={(own.footingCastOn as string | undefined) ?? ''} onChange={(e) => set('footingCastOn', e.target.value === '' ? null : e.target.value)}>
+            <option value="">Default (the Footing cover field)</option>
+            <option value="setting">The Footing cover field</option>
+            <option value="blinding">Prepared ground or blinding</option>
+            <option value="soil">Directly against the soil</option>
+          </select>
         </label>
         <label className="row small" title="The standard the concrete bars are checked by: the Eurocode (EN 1992-1-1), or ACI 318-25 (beams: flexure, shear, the torsion threshold; columns and slabs not yet)">
           <span>Concrete standard</span>

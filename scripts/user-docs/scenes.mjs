@@ -11822,6 +11822,8 @@ export const scenes = [
       await values.evaluate((e) => { e.open = true; e.scrollIntoView({ block: 'start' }); });
       await t.wait(400);
       t.expect(await values.locator('[data-testid=design-concreteStandard]').count() === 1 && await values.locator('[data-testid=design-steelStandard]').count() === 1, 'Design values of the project chooses the standards');
+      t.expect(await values.locator('[data-testid=design-coverFrom]').count() === 1 && await values.locator('[data-testid=design-coverControl]').count() === 1, 'Design values of the project chooses where the cover comes from');
+      t.expect(await values.locator('[data-testid=design-cement]').count() === 1 && await values.locator('[data-testid=design-footingCastOn]').count() === 1, 'and the cement and what the footings are cast on');
       await tallShot(t, 'analysis-standards-values', '[data-testid=checks-design-values]');
     },
   },
