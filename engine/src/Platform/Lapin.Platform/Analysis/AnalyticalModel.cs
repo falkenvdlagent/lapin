@@ -626,8 +626,32 @@ public sealed class AnalyticalModel
                 }
                 next:;
             }
-        // The anchors a slab's corner may move onto: column ends, wall corners and beam ends on its plane. A solid head keeps
-        // its corners: its edges are inside its floor, where the ribs end on them and no support is.
+        // A solid head keeps its corners, since the ribs end on its edges, save along a side drawn up to a wall or a beam: that
+        // side goes to the support's axis, so the head bears on it as the floor does. A side that only passes a support's end
+        // stays, or the head would skew. In place, as the floor's mesh leaves out this very outline.
+        foreach (var head in plates.Where(p => p.Src.Floor != null))
+        {
+            var (low, high) = (head.Z - head.Depth / 2 - Tolerance, head.Z + head.Depth / 2 + Tolerance);
+            var supports = walls.Where(w => w.Z1 >= low && w.Z0 <= high)
+                .SelectMany(w => w.Line.Zip(w.Line.Skip(1), (a, b) => (A: a, B: b, Half: w.Src.Thickness / 2)))
+                .Concat(bars.Where(b => !b.Vertical)
+                    .SelectMany(b => b.Pts.Zip(b.Pts.Skip(1), (a, c) => (From: a, To: c, Half: b.Src.Width / 2)))
+                    .Where(x => Math.Min(x.From.Z, x.To.Z) >= low && Math.Max(x.From.Z, x.To.Z) <= high)
+                    .Select(x => (A: x.From.Xy, B: x.To.Xy, x.Half)));
+            foreach (var (a, b, half) in supports)
+            {
+                var (ab, ring) = (b - a, head.Outline);
+                if (ab.Length <= Tolerance) continue;
+                bool Along(Vec2 q) => DistToSegment(q, a, b) <= half + Tolerance;
+                for (var k = 0; k < ring.Count; k++)
+                {
+                    var next = (k + 1) % ring.Count;
+                    if (!(Along(ring[k]) && Along(ring[next]) && Along((ring[k] + ring[next]) * 0.5))) continue;
+                    foreach (var v in new[] { k, next }) ring[v] = a + ab * Math.Clamp(Vec2.Dot(ring[v] - a, ab) / Vec2.Dot(ab, ab), 0, 1);
+                }
+            }
+        }
+        // The anchors a slab's corner may move onto: column ends, wall corners and beam ends on its plane.
         foreach (var s in plates.Where(p => !p.IsWall && p.Outline.Count >= 3 && p.Src.Floor == null))
         {
             var anchors = new List<Vec2>();
