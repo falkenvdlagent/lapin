@@ -19,6 +19,8 @@ describe('the lapin edition', () => {
     expect(modules.map((m) => m.id)).toEqual(product.ui);
     expect(modules.filter((m) => m.replaces).map((m) => m.id)).toEqual([]);
     expect(replacements).toEqual([]);
-    expect([...fileActions().values()].map((a) => a.label)).toEqual(baseFileActions().map((a) => a.label));
+    // A module may add File entries of its own (`fileActions`, decision 952): that replaces none of Lapin's.
+    const added = modules.flatMap((m) => m.fileActions ?? []);
+    expect([...fileActions().values()].map((a) => a.label)).toEqual([...baseFileActions(), ...added].map((a) => a.label));
   }, 120_000);
 });
