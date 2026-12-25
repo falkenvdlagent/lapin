@@ -45,7 +45,7 @@ public sealed class DesignSchedule : IScheduleSource
             var material = worst.Grade is { Length: > 0 } grade ? $"{worst.Material} {grade}" : worst.Material;
             o.Add(new(g.Key, Cells(worst.Name, worst.StoreyId, worst.Kind, material, worst.Governing), worst.Governing?.Utilisation ?? -1));
         }
-        // A concrete wall is a shell and a row of the walls' table: listed once, as its shell.
+        // A concrete wall is a shell and also one of run.Walls: listed once, as its shell.
         var listed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var s in run.Surfaces.Where(s => listed.Add(s.SourceId)))
             o.Add(new(s.SourceId, Cells(s.Name, s.StoreyId, s.Kind, s.Material, s.Governing ?? s.Checks.MaxBy(c => c.Utilisation)), s.Governing?.Utilisation ?? -1));
