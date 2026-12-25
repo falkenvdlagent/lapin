@@ -118,6 +118,11 @@ public sealed class DesignRun
     Dictionary<string, IWallChecker> _checkers = [];
     /// <summary>Whether a wall of this kind is checked: masonry, or a kind a module's checker takes.</summary>
     bool WallChecked(string kind) => kind == "masonry" || _checkers.ContainsKey(kind);
+    /// <summary>
+    /// The walls the walls' table lists, those of a kind it checks. A concrete wall is in <see cref="Walls"/> too, but its checks
+    /// are its shell's (<see cref="Surfaces"/>).
+    /// </summary>
+    IEnumerable<WallDesign> Tabled => Walls.Where(w => WallChecked(w.Material));
     /// <summary>The prefix of a checked wall's keys: „masonry”, or its kind's.</summary>
     static string Prefix(string kind) => kind;
     readonly List<BestPracticeRuleSection.Measure> _bestPracticeMeasures = [];
@@ -1966,10 +1971,10 @@ public sealed class DesignRun
             ["utilisation"] = double.IsFinite(x.Utilisation) ? Math.Round(x.Utilisation, 4) : 999, ["ok"] = x.Utilisation <= 1 + 1e-9, ["governing"] = Gov(x.Governing),
             ["reinforcement"] = new JsonObject(SurfaceDesign.LayerNames.Select((n, i) => KeyValuePair.Create(n, (JsonNode?)Math.Round((x.Layers[i].Length > 0 ? x.Layers[i].Max() : 0) * 1e4, 3)))),
         }).ToArray());
-        o["walls"] = new JsonArray(Walls.Where(x => WallChecked(x.Material) && Takes(x.Material, x.StoreyId)).Select(x => (JsonNode)new JsonObject
+        o["walls"] = new JsonArray(Tabled.Where(x => Takes(x.Material, x.StoreyId)).Select(x => (JsonNode)new JsonObject
         {
             ["id"] = x.Group, ["sourceId"] = x.SourceId, ["name"] = x.Name, ["material"] = x.Material, ["storeyId"] = x.StoreyId,
-            ["utilisation"] = Math.Round(x.Utilisation, 4), ["ok"] = x.Utilisation <= 1 + 1e-9, ["governing"] = Gov(x.Governing),
+            ["utilisation"] = Math.Round(x.Utilisation, 4), ["ok"] = x.Utilisation <= 1 + 1e-9, ["done"] = x.Checks.Any(c => c.Done), ["governing"] = Gov(x.Governing),
         }).ToArray());
         o["footings"] = new JsonArray(Footings.Where(x => Takes("concrete", x.StoreyId)).Select(x => (JsonNode)new JsonObject
         {
@@ -2004,7 +2009,7 @@ public sealed class DesignRun
     {
         var ms = Members.Where(x => x.Id == id || x.SourceId == id).ToList();
         var ss = Surfaces.Where(x => x.Group == id || x.SourceId == id).ToList();
-        var ws = Walls.Where(x => x.Group == id || x.SourceId == id).ToList();
+        var ws = Tabled.Where(x => x.Group == id || x.SourceId == id).ToList();
         var fs = Footings.Where(x => x.SourceId == id).ToList();
         if (ms.Count == 0 && ss.Count == 0 && ws.Count == 0 && fs.Count == 0) throw new CommandException("That element is not checked (not a bar, slab, wall or footing of the analysis, or of a material without rules).");
         return new JsonObject
@@ -2070,7 +2075,7 @@ public sealed class DesignRun
         {
             ["id"] = x.Group, ["sourceId"] = x.SourceId, ["name"] = x.Name, ["material"] = x.Material, ["storeyId"] = x.StoreyId, ["direction"] = x.Direction,
             ["length"] = Math.Round(x.Length, 3), ["thickness"] = Math.Round(x.Thickness, 3), ["height"] = Math.Round(x.Height, 3),
-            ["utilisation"] = Math.Round(x.Utilisation, 4), ["governing"] = Gov(x.Governing),
+            ["utilisation"] = Math.Round(x.Utilisation, 4), ["done"] = x.Checks.Any(c => c.Done), ["governing"] = Gov(x.Governing),
         };
         // The foot's forces in the combinations giving the largest N, |V| and |M|, and each check's resistance.
         if (x.Sets.Count > 0)
@@ -2103,18 +2108,18 @@ public sealed class DesignRun
         return o;
     }
 
-    /// <summary>The masonry designer's table (§12.5): by storey, each wall's forces at its foot and its resistances, the shears summed by direction.</summary>
+    /// <summary>The masonry designer's table (§12.5): by storey, each tabled wall's forces at its foot and its resistances, the shears summed by direction.</summary>
     public JsonObject WallsJson(IModelView m)
     {
         var storeys = new JsonArray();
         var order = Spatial.Storeys(m).Select(s => s.Id).ToList();
-        foreach (var g in Walls.GroupBy(w => w.StoreyId ?? "").OrderBy(g => order.IndexOf(g.Key)))
+        foreach (var g in Tabled.GroupBy(w => w.StoreyId ?? "").OrderBy(g => order.IndexOf(g.Key)))
         {
             var rows = g.OrderBy(w => w.Direction).ThenBy(w => w.Name, StringComparer.Ordinal).ToList();
             var sum = new JsonObject();
             foreach (var d in new[] { "X", "Y" })
             {
-                var ws = rows.Where(w => w.Direction == d && WallChecked(w.Material)).ToList();
+                var ws = rows.Where(w => w.Direction == d).ToList();
                 sum[d] = new JsonObject
                 {
                     ["walls"] = ws.Count,

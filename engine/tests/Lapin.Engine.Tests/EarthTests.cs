@@ -302,6 +302,33 @@ public class EarthTests
         Assert.Contains("no responsibility", grid.Rows[^1][0]);
     }
 
+    // A wall the table lists with no check done says so (done: false), so the interface writes a dash and colours it grey.
+    // The bug: it came as utilisation 0 with no done flag, shown as 0.00 and painted as passing.
+    [Fact]
+    public void A_wall_no_check_was_done_on_is_said_not_done()
+    {
+        var f = F();
+        var rammed = f.Type("Rammed earth 450", ("Rammed earth", 0.45, true));
+        var light = f.Type("Light earth 300", ("Light earth", 0.30, true));
+        // Light earth has no strength of its own: with a stiffness it is a shell of the analysis the module cannot check.
+        f.Run("earth.setMaterial", new JsonObject { ["id"] = Material(f, "Light earth").Id, ["E"] = 100 });
+        var walls = new[] { f.Wall(0, 0, 3, 0, rammed, height: 3), f.Wall(0, 2, 3, 2, light, height: 3) };
+        foreach (var (w, y) in walls.Zip([0.0, 2.0]))
+        {
+            f.Run("element.setParam", new JsonObject { ["id"] = w, ["pset"] = "Pset_WallCommon", ["name"] = "LoadBearing", ["value"] = true });
+            f.Run("structure.addStripFooting", new JsonObject { ["storeyId"] = f.Storey, ["x1"] = 0, ["y1"] = y, ["x2"] = 3, ["y2"] = y });
+        }
+        f.Run("analysis.defaultCases", []);
+        var checks = f.Session.Query("analysis.checks", [])!["walls"]!.AsArray();
+        var table = f.Session.Query("analysis.walls", [])!["storeys"]![0]!["walls"]!.AsArray();
+        foreach (var (w, done) in walls.Zip([true, false]))
+        {
+            Assert.Equal(done, (bool?)checks.Single(x => (string?)x!["sourceId"] == w)!["done"]);
+            Assert.Equal(done, (bool?)table.Single(x => (string?)x!["sourceId"] == w)!["done"]);
+            Assert.Equal(done, (bool?)f.Session.Query("analysis.check", new JsonObject { ["id"] = w })!["walls"]![0]!["done"]);
+        }
+    }
+
     [Fact]
     public void Without_the_module_an_earth_wall_is_left_unchecked_and_masonry_is_as_before()
     {

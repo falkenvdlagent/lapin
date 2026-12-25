@@ -101,13 +101,15 @@ public class ShellAnalysisTests(ITestOutputHelper output)
     }
 
     /// <summary>A concrete floor 6 × 4 m, 20 cm, at 3 m on four load-bearing walls (their axes its edges) of a material that is not a shell: line supports; 2 kN/m² in Q-A.</summary>
-    internal static (Fixture F, string Slab) FloorOnWalls(string wallMaterial = "Brick", string? shells = "slabs", double? mesh = null)
+    /// <remarks><paramref name="yWallMaterial"/>: the two walls along Y of another material than the two along X.</remarks>
+    internal static (Fixture F, string Slab) FloorOnWalls(string wallMaterial = "Brick", string? shells = "slabs", double? mesh = null, string? yWallMaterial = null)
     {
         var f = LoadCaseTests.F();
         var first = (string)f.Run("storey.create", new JsonObject { ["name"] = "First floor", ["elevation"] = 3.0, ["height"] = 3.0 })!["id"]!;
         var wt = WallType(f, wallMaterial, 0.25);
+        var yType = yWallMaterial == null ? wt : WallType(f, yWallMaterial, 0.25);
         (double, double)[] o = [(0, 0), (6, 0), (6, 4), (0, 4)];
-        var walls = Enumerable.Range(0, 4).Select(i => f.Wall(o[i].Item1, o[i].Item2, o[(i + 1) % 4].Item1, o[(i + 1) % 4].Item2, wt)).ToList();
+        var walls = Enumerable.Range(0, 4).Select(i => f.Wall(o[i].Item1, o[i].Item2, o[(i + 1) % 4].Item1, o[(i + 1) % 4].Item2, i % 2 == 0 ? wt : yType)).ToList();
         foreach (var w in walls) f.Run("element.setParam", new JsonObject { ["id"] = w, ["pset"] = "Pset_WallCommon", ["name"] = "LoadBearing", ["value"] = true });
         var slab = (string)f.Run("architecture.addSlab", new JsonObject { ["storeyId"] = first, ["points"] = AnalysisRunTests.Rect(0, 0, 6, 4), ["typeId"] = SlabType(f) })!["id"]!;
         f.Run("analysis.defaultCases", []);

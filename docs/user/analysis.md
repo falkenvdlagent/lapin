@@ -126,7 +126,7 @@ After a run, the **Checks** section of the **Analysis results** dialog checks th
 
 ![The footings in the Checks section](shots/analysis-footings.webp)
 
-**The masonry walls' table.** For each storey, each wall with its direction (X or Y), length, thickness, the forces **N**, **V** and **M** (hover a value for the combination it comes from), the resistances **NRd**, **VRd** and **MRd**, its utilisation and its governing check. Under it, for each direction, **ΣV** against **ΣVRd**: the storey's wall system as a whole.
+**The masonry walls' table.** For each storey, each wall with its direction (X or Y), length, thickness, the forces **N**, **V** and **M** (hover a value for the combination it comes from), the resistances **NRd**, **VRd** and **MRd**, its utilisation and its governing check. Under it, for each direction, **ΣV** against **ΣVRd**: the storey's wall system as a whole. Concrete walls are not in this table: their reinforcement is listed with the slabs', under **Slabs and walls**. A wall no check was done on shows a dash for its utilisation and governing check.
 
 ![The masonry walls of a storey](shots/analysis-walls.webp)
 
