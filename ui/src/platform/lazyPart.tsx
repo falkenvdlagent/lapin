@@ -4,7 +4,9 @@
  * (docs/plan-browser-engine.md, Lazy parts). While it comes, a dialog's frame
  * says "Loading…"; when it cannot come (offline, the server unreachable), the
  * frame says so and offers to try again. On the desktop the chunk is read
- * from the app itself and shows at once.
+ * from the app itself and shows at once. `data-lazy-waiting` marks the
+ * waiting state for the user guide's runner, which waits it out
+ * (scripts/user-docs/run.mjs).
  */
 
 import { Component, lazy, Suspense, useState, type ComponentType, type ReactNode } from 'react';
@@ -60,7 +62,7 @@ export function lazyPart<P extends object = object>(load: () => Promise<Componen
   let Lazy = make();
   function LazyPart(props: P) {
     const [, retry] = useState(0);
-    const waiting = inline ? <div className="lazy-part muted">Loading…</div> : <Frame title={title}><p className="muted">Loading…</p></Frame>;
+    const waiting = inline ? <div className="lazy-part muted" data-lazy-waiting>Loading…</div> : <Frame title={title}><p className="muted" data-lazy-waiting>Loading…</p></Frame>;
     return (
       <Catch inline={inline} title={title} onRetry={() => retry((n) => n + 1)}>
         <Suspense fallback={waiting}><Lazy {...props} /></Suspense>

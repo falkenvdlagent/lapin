@@ -350,7 +350,14 @@ function tools(page, url, folder, lang) {
       if (!s) throw new Error(`no storey "${name}"`);
       return s.id;
     },
-    wait: (ms) => page.waitForTimeout(ms),
+    /**
+     * A fixed wait, then past any part of the interface still being fetched (platform/lazyPart.tsx): a dialog's code is compiled
+     * when it first opens, which on a busy computer takes longer than the wait a scene gives it.
+     */
+    async wait(ms) {
+      await page.waitForTimeout(ms);
+      await page.locator('[data-lazy-waiting]').first().waitFor({ state: 'detached', timeout: 60_000 });
+    },
     /** The new dialog frame's layer rows keep a layer's other fields behind an arrow: opens every one (the old arrangement shows them already). */
     async openLayers() {
       const closed = page.locator('.dialog [data-action=layer-more][aria-expanded=false]');

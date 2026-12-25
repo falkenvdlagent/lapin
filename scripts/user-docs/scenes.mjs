@@ -1243,8 +1243,6 @@ export const scenes = [
       // The wall's panel is built from descriptor files (forum topic 571): its top is a row of Basic › Location.
       await t.shot('wall-top', { of: 'aside.props section[data-group="model.basic.Location"]', pad: 6 });
       await t.tool('architecture.wallTypes');
-      // The dialog's code loads when it is first opened, after the tool's own wait.
-      await t.page.locator('.dialog [data-testid=wall-legend]').first().waitFor();
       t.expect(await t.page.locator('.dialog [data-testid=wall-legend]').count() === 1, 'the wall types show their legend');
       await t.shot('wall-types', { of: '.dialog', pad: 0 });
       // A layer's declared sd (issue #262): under every layer row's arrow (one per layer's priority field), each empty (μ·d)
@@ -1422,16 +1420,14 @@ export const scenes = [
       const field = t.page.locator('[data-testid=fill-closure]');
       t.expect(await field.count() === 1, 'a window\'s Properties offer its Closure');
       await field.selectOption('lapin:etics-overlap');
+      await t.until(async () => (await t.nodes()).find((n) => n.id === window)?.props.closureId === 'lapin:etics-overlap', 'the window takes the closure');
       await t.wait(600);
-      const node = (await t.nodes()).find((n) => n.id === window);
-      t.expect(node?.props.closureId === 'lapin:etics-overlap', `the window takes the closure (${node?.props.closureId})`);
       // Its own on an edge (decision 1282): the sill lined with the wall finish (it is open until given one).
       const sill = t.page.locator('[data-testid=fill-closure-sill]');
       t.expect(await sill.count() === 1 && await t.page.locator('[data-testid=fill-closure-left]').count() === 1, 'each edge offers its own closure');
       await sill.selectOption('lapin:wall-finish');
+      await t.until(async () => (await t.nodes()).find((n) => n.id === window)?.props.closureEdges?.sill?.closureId === 'lapin:wall-finish', 'the sill edge takes its own');
       await t.wait(600);
-      const edged = (await t.nodes()).find((n) => n.id === window);
-      t.expect(edged?.props.closureEdges?.sill?.closureId === 'lapin:wall-finish', `the sill edge takes its own (${JSON.stringify(edged?.props.closureEdges)})`);
       await t.shot('opening-closure-properties', { of: 'aside.props dl:has([data-testid=fill-closure])', pad: 6 });
       await t.ui({ dialog: 'closures' });
       await t.wait(500);
@@ -1440,8 +1436,8 @@ export const scenes = [
       await t.wait(300);
       t.expect(await t.page.locator('[data-testid=closure-exterior-rule]').count() === 2, 'the closure shows its two exterior rules');
       // The engine's preview (decision 1283): the window built with the draft, its jamb in plan, its head and sill in section.
+      await t.until(async () => (await t.page.locator('[data-testid=closure-preview-plan] path').count()) > 3, 'the preview draws the jamb in plan');
       await t.wait(1200);
-      t.expect(await t.page.locator('[data-testid=closure-preview-plan] path').count() > 3, 'the preview draws the jamb in plan');
       t.expect(await t.page.locator('[data-testid=closure-preview-head] path').count() > 3, 'the preview draws the head in section');
       await t.shot('opening-closures-dialog', { of: '.dialog', pad: 0 });
       await t.ui({ dialog: null });
@@ -2105,8 +2101,9 @@ export const scenes = [
       await t.cmd('view.create', { kind: 'section', name: 'W-W', start: [1, -0.6], end: [1, 0.8], depth: 1, scale: 10 });
       await openFromBrowser(t, 'W-W', 1500);
       await t.ui({ keyPlan: false });
+      // Fitted once the engine's drawing is there: fitting before it arrives fits nothing.
+      await t.until(async () => (await t.page.locator('[data-testid=drawing] .pen-hatch').count()) > 0, 'the section hatches the brick and the floor');
       await t.fit();
-      t.expect(await t.page.locator('[data-testid=drawing] .pen-hatch').count() > 0, 'the section hatches the brick and the floor');
       await t.wait(800);
       await t.shot('wall-into-floor-section', { of: '[data-testid=drawing]', pad: 0 });
       await t.ui({ keyPlan: true });
@@ -21673,8 +21670,7 @@ export const scenes = [
           .map((c) => ({ category: say(c.category), command: say(c.label), keys: bindings[c.id].map((b) => formatBinding(b, false)) }));
       }, t.lang));
       await t.tool('app.interface');
-      // A dialog's code loads the first time it opens: each is waited for.
-      await t.until(async () => (await t.page.locator('.interface-dialog').count()) === 1, 'View → Interface… opens its dialog');
+      t.expect(await t.page.locator('.interface-dialog').count() === 1, 'View → Interface… opens its dialog');
       await t.shot('interface-dialog', { of: '.interface-dialog', pad: 0 });
       // The workspaces (decision 243): MEP shows its tabs in its order; back to All for the rest of the scene.
       await t.page.locator('.interface-dialog [data-workspace=mep]').click();
@@ -21767,7 +21763,8 @@ export const scenes = [
       await t.wait(300);
       // The project map (docs/plan-archicad-interface.md, A4): the levels, views and sheets as one tree in a window over the view.
       await t.tool('view.panels.projectMap');
-      await t.until(async () => (await t.page.locator('[data-testid=project-map]').count()) === 1, 'View → Panels → Project map shows the map');
+      await t.wait(400);
+      t.expect(await t.page.locator('[data-testid=project-map]').count() === 1, 'View → Panels → Project map shows the map');
       t.expect(await t.page.locator('[data-testid=project-map] [data-map-group=levels] [data-map-row]').count() > 0, 'the map lists the levels with their plans');
       await t.page.locator('[data-testid=project-map] input[type=search]').fill('3D');
       await t.wait(200);
@@ -21782,7 +21779,7 @@ export const scenes = [
       t.expect(await t.page.locator('[data-testid=project-map]').count() === 0, 'the map closes');
       // The quick tools the user chooses (decision 259): slot 7 given the stair from View → Quick tools…, slot 2 emptied.
       await t.tool('app.quickTools');
-      await t.until(async () => (await t.page.locator('.quick-tools-dialog').count()) === 1, 'View → Quick tools… opens its dialog');
+      t.expect(await t.page.locator('.quick-tools-dialog').count() === 1, 'View → Quick tools… opens its dialog');
       await t.page.locator('.quick-tools-dialog [data-list=quick][data-slot="7"]').selectOption('architecture.stair');
       await t.page.locator('.quick-tools-dialog [data-list=quick][data-slot="2"]').selectOption('');
       // The wall's slot with a type of its own (decision 260): the project's first wall type, by its name.
@@ -21805,7 +21802,8 @@ export const scenes = [
       await t.page.evaluate(async () => { (await import('/src/platform/modules.ts')).resetSlots(); });
       await t.page.mouse.click(700, 500);
       await t.keys('k', 's');
-      await t.until(async () => (await t.page.locator('.shortcuts-dialog').count()) === 1, 'KS opens the keyboard shortcuts');
+      await t.wait(400);
+      t.expect(await t.page.locator('.shortcuts-dialog').count() === 1, 'KS opens the keyboard shortcuts');
       await t.page.locator('.shortcuts-dialog .props-filter input').fill('wall');
       await t.wait(300);
       await t.shot('shortcuts-dialog', { of: '.shortcuts-dialog', pad: 0 });
@@ -21888,7 +21886,8 @@ export const scenes = [
       await t.shot('my-tools-tab', { of: '.topbar', pad: 0 });
       // Customize My tools…: the whole catalogue on the left, the tab on the right.
       await t.page.locator('[data-testid=my-tools-customize]').click();
-      await t.until(async () => (await t.page.locator('.my-tools-dialog').count()) === 1, 'the customize button opens Customize My tools…');
+      await t.wait(500);
+      t.expect(await t.page.locator('.my-tools-dialog').count() === 1, 'the customize button opens Customize My tools…');
       await t.page.locator('.my-tools-dialog .my-search input').fill('stair');
       await t.wait(200);
       await t.page.locator('.my-tools-dialog .my-cat-row .icon').first().click();
@@ -25114,9 +25113,9 @@ export const scenes = [
       await t.cmd('drafting.addDimension', { viewId: `plan:${storey}`, pts: [[0, 0], [2.55, 0], [3.45, 0], [8.9, 0], [10.1, 0], [12, 0]], at: [6, -1.4], dir: [1, 0] });
       await t.ui({ selection: null, selected: [], keyPlan: false });
       await t.page.evaluate(async () => (await import('/src/viewport/zoom.ts')).zoomHost()?.zoomWindow({ x: -0.5, y: -2.4 }, { x: 12.5, y: 1.2 }));
-      await t.wait(800);
       const plan = t.page.locator('[data-testid=plan]');
-      t.expect(await plan.locator('text', { hasText: /^1500$/ }).count() === 1, 'the window\'s height under its segment');
+      await t.until(async () => (await plan.locator('text', { hasText: /^1500$/ }).count()) === 1, 'the window\'s height under its segment');
+      await t.wait(800);
       t.expect(await plan.locator('text', { hasText: /^2100$/ }).count() === 1, 'the door\'s height under its segment');
       const [x0, y0] = await t.planPoint(-0.5, 1.0);
       const [x1, y1] = await t.planPoint(12.5, -2.3);
