@@ -182,7 +182,7 @@ After a run, the **Checks** section of the **Analysis results** dialog checks th
 
 ![A waffle floor's checks, a way each, and its rib values in the slab's properties](shots/analysis-waffle.webp)
 
-**In the properties.** Select a bar, slab, wall or footing: its **Design checks** section lists each check with its clause, utilisation and governing combination (open one for its intermediate values), the notes, and the reinforcement required. On a bar it also has the design values of the element: the **buckling length factors** ky and kz (or the lengths Lcr,y and Lcr,z in metres), the **laterally unrestrained length** LLT (a beam under a slab that carries it is taken as restrained), the timber **service class** and the concrete beam's **span system**. A slab also has its **Ribbed or waffle slab** values.
+**In the properties.** Select a bar, slab, wall or footing: its **Design checks** section lists each check with its clause, utilisation and governing combination (open one and its intermediate values and note appear under it, across the panel), the notes, and the reinforcement required (a bar's areas in cm², its stirrups in cm²/m). On a bar it also has the design values of the element: the **buckling length factors** ky and kz (or the lengths Lcr,y and Lcr,z in metres), the **laterally unrestrained length** LLT (a beam under a slab that carries it is taken as restrained), the timber **service class** and the concrete beam's **span system**. A slab also has its **Ribbed or waffle slab** values.
 
 ![A beam's design checks and values](shots/analysis-design.webp)
 

@@ -581,6 +581,9 @@ public class DesignRunTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Contains("concrete.shear", keys);
         Assert.Contains("concrete.deflection", keys);
         Assert.True((double)bm["reinforcement"]!["bottom"]! > 0);
+        // A bar's unit is the areas' alone, since the interface writes it after each of them and "/m" after it for the stirrups.
+        Assert.Equal("cm²", (string?)bm["reinforcement"]!["unit"]);
+        Assert.All(Q(f, "reinforcement")["members"]!.AsArray(), m => Assert.Equal("cm²", (string?)m!["required"]!["unit"]));
         // A column: N with biaxial bending (5.8.8), fixed on its footing and joined at its head: l0 = 0.85 L.
         var col = Q(f, "check", new JsonObject { ["id"] = t.Columns[0] })["members"]!.AsArray()[0]!.AsObject();
         var cc = col["checks"]!.AsArray().Select(c => c!.AsObject()).Single(c => (string?)c["key"] == "concrete.column");

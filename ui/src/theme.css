@@ -3747,7 +3747,12 @@ path.part-flex-ghost { fill: none; stroke: var(--accent); stroke-width: 1.6; str
 .standards-table tr.clickable { cursor: pointer; }
 .standards-table tr.clickable:hover { background: var(--hover, rgba(128, 128, 128, 0.12)); }
 .checks details > summary { cursor: pointer; }
-.check-line .values { margin: 2px 0 0 14px; }
+/* An element's opened check (ChecksProps): its values and note are as wide as the member's block, not as the table, which can be wider than the panel. */
+.check-member { container-type: inline-size; }
+.check-toggle > summary { cursor: pointer; }
+.standards-table tr.check-open > td { border-bottom: 0; }
+/* 100cqi less the cell's two 4px paddings. */
+.standards-table tr.check-detail p { width: calc(100cqi - 8px); box-sizing: border-box; margin: 0 0 4px; padding-inline-start: 14px; overflow-wrap: anywhere; }
 
 /* Moving the panels (decision 755): the header is the handle; the zones show where a drop lands. */
 .side > .panel .panel-head, .side > .side-tabbed > .side-tabs, .side > .side-tabbed .panel-head { cursor: grab; touch-action: none; }
