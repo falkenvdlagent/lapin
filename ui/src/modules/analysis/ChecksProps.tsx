@@ -9,7 +9,7 @@ import { useAnalysis } from './hooks';
 import { Field, UtilisationBar } from './ChecksSection';
 import {
   barReinforcementText, checksOf, footingReinforcementText, formatArea, formatLength, lengthSource, LAYERS, LAYER_LABEL, ownDesign, parseDesignValue, parseRibValue, SYSTEM_LABEL, valuesText,
-  type AskedChecks, type BarReinforcementDto, type CheckLineDto, type DesignOptionsDto, type RibKey, type ElementCheckDto,type ElementChecksDto, type FootingReinforcementDto, type LengthAxisDto, type LengthsDto, type ReinforcementLayersDto,
+  type AskedChecks, type BarReinforcementDto, type CheckLineDto, type DesignOptionsDto, type RibKey, type ElementCheckDto, type ElementChecksDto, type FootingReinforcementDto, type LengthAxisDto, type LengthsDto, type ReinforcementLayersDto,
 } from './checks';
 import { BAR_CLASSES } from './results';
 
@@ -102,7 +102,7 @@ function CheckLine({ c }: { c: CheckLineDto }) {
   );
 }
 
-function Reinforcement({ r, kind }:{ r: BarReinforcementDto | ReinforcementLayersDto | FootingReinforcementDto; kind: string }) {
+function Reinforcement({ r, kind }: { r: BarReinforcementDto | ReinforcementLayersDto | FootingReinforcementDto; kind: string }) {
   const rows = 'asxBottom' in r
     ? LAYERS.map((l) => ({ label: LAYER_LABEL[l], value: `${formatArea(r[l])} cm²/m`, title: undefined }))
     : 'barsL' in r ? footingReinforcementText(r, kind) : barReinforcementText(r).map((x) => ({ ...x, title: undefined }));
