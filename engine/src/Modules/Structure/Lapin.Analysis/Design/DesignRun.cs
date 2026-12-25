@@ -1148,7 +1148,10 @@ public sealed class DesignRun
         // The shear is read off the supports' lines (the nodes bars or other surfaces share): there the slab hands it to them, and
         // the values at a point support are the mesh's singularity, not a design shear (the column nodes get the punching check,
         // 6.4, after the reinforcement below).
-        var supported = p.Elements.SelectMany(e => new[] { e.I, e.J }).Concat(p.Shells.Where(x => x.Group != g).SelectMany(x => x.Nodes)).ToHashSet();
+        // A solid head and its floor are one slab: the nodes they share are no support line.
+        var floorId = source?.Floor?.SourceId ?? info.SourceId;
+        var oneSlab = Run.Problem.Model.Shells.Where(x => x.Source.SourceId == floorId || x.Source.Floor?.SourceId == floorId).Select(x => x.Source.SourceId).ToHashSet();
+        var supported = p.Elements.SelectMany(e => new[] { e.I, e.J }).Concat(p.Shells.Where(x => x.Group != g && !oneSlab.Contains(x.Group ?? "")).SelectMany(x => x.Nodes)).ToHashSet();
         if (slab)
         {
             var (ribs, ribNote) = RibsOf(m, c, info.SourceId, source, t, sloping);
@@ -1352,7 +1355,8 @@ public sealed class DesignRun
     /// is needed, the outermost one kd inside it (6.4.5(4)). It also reads the bottom bars through each column, which 9.4.1(3) asks
     /// for two of each way and which carry the internal ties of 9.10.2.3, checked once for the slab. σcp is the slab's in-plane stress
     /// at the column's node (6.4.4(1): σcp = (σcy + σcz)/2, compression positive, from the shells' nodal membrane forces in each
-    /// combination — the node's value, not the full-bay mean the clause defines, exact for a uniform field), which raises vRd,c in compression and lowers it in tension; column capitals and drop panels are not read, and
+    /// combination — the node's value, not the full-bay mean the clause defines, exact for a uniform field), which raises vRd,c in compression and lowers it in tension. A column in a solid head drawn as its own slab under the floor's topping (<see cref="AnalyticalShell.Floor"/>)
+    /// is checked on the head at the depth of both, where the head holds the control perimeter. Column capitals and drop panels are not read, and
     /// the note says so. Every column left out is named in the surface's notes with the reason: an edge or a corner column whose
     /// control perimeter of 6.4.2(4) (Figure 6.15) this check cannot take (a round column, one standing across the edge, one whose
     /// faces do not run along it, one cut at a re-entrant corner, one near more than two sides), a column whose control perimeter an
@@ -1367,8 +1371,11 @@ public sealed class DesignRun
         var sp = Run.Problem;
         var p = sp.Problem;
         var shell = sp.Model.Shells.FirstOrDefault(x => x.Source.SourceId == sourceId)?.Source;
-        var outline = shell?.Outline;
-        var holes = shell?.Holes ?? [];
+        // A solid head (AnalyticalShell.Floor) is part of its floor: the floor's edges and openings bound its columns' control
+        // perimeters, and the floor's columns are the ones their spans are compared with.
+        var floor = shell?.Floor ?? shell;
+        var outline = floor?.Outline;
+        var holes = floor?.Holes ?? [];
         var setsOnSlab = SlabSets(m, sourceId);
         // 6.4.4(1)'s effective depth is the mean of the two directions', measured to the top bars laid that way: each set's own
         // cover (the rebar settings' where it names none), its bar and its layer (T2 sits on T1's). A direction no set reaches keeps
@@ -1376,10 +1383,18 @@ public sealed class DesignRun
         // set d, so the two settle in turns (three at most): at the project's depth, then at the depth its bars give. Not c.Edge,
         // which takes the stirrups out as well. The JRC's 210 mm slab of 30 mm cover and Ø16 settles at the 0.164 m it prints.
         var projectDepth = c.Cover + c.Bar;
-        if (outline is not { Count: >= 3 } || t - projectDepth <= 1e-6) return;
+        if (shell?.Outline is not { Count: >= 3 } own || outline is not { Count: >= 3 } || t - projectDepth <= 1e-6) return;
         var onSlab = nodes.ToHashSet();
         var at = nodes.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i);
-        var ends = ColumnEnds(onSlab);
+        HashSet<int> NodesOf(Func<AnalyticalShell, bool> which) => sp.Model.Shells.Where(x => which(x.Source)).SelectMany(x => x.Nodes).Select(n => sp.NodeIndex[n]).ToHashSet();
+        var inHeads = NodesOf(x => x.Floor?.SourceId == floor!.SourceId);
+        var ends = ColumnEnds([.. onSlab, .. inHeads, .. NodesOf(x => x.SourceId == floor!.SourceId)]);
+        // A head's own sets lie under the topping, and the sets on the floor over it are read with them.
+        ProvidedSlabSteel.Outcome TopSteel(Vec2 centre, double cw, double cd, double d)
+        {
+            var here = ProvidedSlabSteel.TopAt(setsOnSlab, own, centre, cw, cd, d, rebarCover);
+            return shell.Floor is { } f ? Together(ProvidedSlabSteel.TopAt(SlabSets(m, f.SourceId), outline, centre, cw, cd, d, rebarCover), here, f.Thickness) : here;
+        }
         int Support(int node, List<(int Member, int End)> list) => ColumnSupport(node, list);
         // A section this check can measure: a rectangle or a circle (6.4.2(1)). Any other is named in the surface's notes, with
         // its kind, rather than passed over in silence.
@@ -1388,6 +1403,7 @@ public sealed class DesignRun
         // Edge and corner columns whose control perimeter of 6.4.2(4) (Figure 6.15) this check cannot take, each with what stops it.
         var uncovered = new List<(string Name, string Why)>();
         var openings = new List<string>();
+        var shortHeads = new List<string>();
         // The internal tie of 9.10.2.3 runs in the bottom bars through every column: the least of them governs the slab.
         var (tieX, tieY, tieAt) = (double.MaxValue, double.MaxValue, "");
         var onBeams = new List<string>();
@@ -1401,7 +1417,8 @@ public sealed class DesignRun
         var halfSize = ends.ToDictionary(x => x.Key, x => x.Value
             .SelectMany(y => { var s = sp.Frames[y.Member].Source.Section.Shape; return new[] { s.Width, s.Depth }; }).Max() / 2);
         var shownOf = ColumnNames(ends);
-        foreach (var n in ends.Keys.Order())
+        // A column in a solid head is checked there, at the head's depth, and not again on the floor round it.
+        foreach (var n in ends.Keys.Order().Where(n => onSlab.Contains(n) && (shell.Floor != null || !inHeads.Contains(n))))
         {
             var list = ends[n];
             var centre = new Vec2(p.Nodes[n].X, p.Nodes[n].Y);
@@ -1443,7 +1460,7 @@ public sealed class DesignRun
             // each pass is remembered; a depth seen twice means no settled pair exists, and the shallowest of them is taken, because
             // a shallower d raises vEd faster than vRd,c (vEd ∝ 1/d, vRd,c ∝ d^(-1/3) through ρl = As/(b d)) at a fixed load.
             var d = t - projectDepth;
-            var laid = ProvidedSlabSteel.TopAt(setsOnSlab, outline, centre, cw, cd, d, rebarCover);
+            var laid = TopSteel(centre, cw, cd, d);
             var seen = new List<double> { d };
             var unsettled = false;
             for (var pass = 0; pass < 8; pass++)
@@ -1453,13 +1470,13 @@ public sealed class DesignRun
                 var repeat = seen.Exists(v => Math.Abs(v - settled) < 1e-9);
                 seen.Add(settled);
                 d = settled;
-                laid = ProvidedSlabSteel.TopAt(setsOnSlab, outline, centre, cw, cd, d, rebarCover);
+                laid = TopSteel(centre, cw, cd, d);
                 if (repeat) { unsettled = true; break; }
             }
             if (unsettled && seen.Min() < d)
             {
                 d = seen.Min();
-                laid = ProvidedSlabSteel.TopAt(setsOnSlab, outline, centre, cw, cd, d, rebarCover);
+                laid = TopSteel(centre, cw, cd, d);
             }
             // A set at another angle holds at every column, so the surface says it once, whatever this column's check does.
             foreach (var said in laid.Skew) if (!notes.Contains(said)) notes.Add(said);
@@ -1476,6 +1493,17 @@ public sealed class DesignRun
             if (framed != null && TwoWays(framed))
             {
                 onBeams.Add(shown);
+                continue;
+            }
+            // The control perimeter at 2d has to stay in a solid head: where the head ends nearer than that inside the floor, the
+            // perimeter runs into the thinner topping and ribs (6.4.2(8)-(11)). A side of the head within a column's half-width
+            // of the floor's edge is that edge (a head drawn up to the face of the edge beam).
+            var rim = Math.Max(sh.Width, sh.Depth) / 2 + AnalyticalModel.Tolerance;
+            bool OnRim(Vec2 q) => PlanDistance(outline, q) <= rim || holes.Any(h => h.Count >= 3 && PlanDistance(h, q) <= rim);
+            if (shell.Floor != null && Enumerable.Range(0, own.Count).Select(i => (A: own[i], B: own[(i + 1) % own.Count]))
+                    .Any(e => !(OnRim(e.A) && OnRim((e.A + e.B) * 0.5) && OnRim(e.B)) && SectionDistance(e.A, e.B, centre, turn, round, sh.Depth, sh.Width) < 2 * d - 1e-9))
+            {
+                shortHeads.Add(shown);
                 continue;
             }
             var forces = list.Select(x => Run.MemberForces(x.Member)).ToList();
@@ -1503,7 +1531,7 @@ public sealed class DesignRun
             var (asx, asy) = (laid.X ?? requiredX, laid.Y ?? requiredY);
             // The bottom bars at the column, for 9.4.1(3) and the internal tie of 9.10.2.3: as laid by the bottom sets (B1, B2), or
             // the bottom bars the flexural design needs where no set reaches the column.
-            var under = ProvidedSlabSteel.BottomAt(setsOnSlab, outline, centre, cw, cd, d, rebarCover);
+            var under = ProvidedSlabSteel.BottomAt(setsOnSlab, own, centre, cw, cd, d, rebarCover);
             var (barsX, barsY) = BarsThrough(under, cw, cd, c.Bar);
             var (tieXHere, tieYHere) = (under.X ?? layers[0][j], under.Y ?? layers[1][j]);
             if (Math.Min(tieXHere, tieYHere) < Math.Min(tieX, tieY)) (tieX, tieY, tieAt) = (tieXHere, tieYHere, shown);
@@ -1669,6 +1697,7 @@ public sealed class DesignRun
                         : $"β = {Checks.F(worstBeta, "0.00")} by 6.4.3's general expression, 1 + k (MEd/VEd)(u1/W1) from the column's unbalanced moment (MEd {Checks.F(worstMEd, "0.#")} kN·m, VEd {Checks.F(worstVEd, "0.#")} kN): {because}.")
                 + $" σcp = {worstSigmaCp:0.###} MPa from the slab's membrane forces (6.4.4(1), compression positive); ρl from {source}; d = {d:0.###} m from {dFrom}. "
                 + (unsettled ? "The depth and the strip its bars are counted in alternate as a set's region edge meets the strip's edge, so the shallowest depth the passes reached is taken, on the safe side. " : "")
+                + (shell.Floor != null ? $"The column stands in a solid head under the floor's topping: the two are read as one, {t:0.###} m deep, within the floor's edges and openings; the shear beyond the head, in its ribs and topping, is not checked for punching. " : "")
                 + (round ? $"The loaded area is the column's circle of Ø{sh.Width:0.###} m: u0 = πD, u1 = u0 + 4πd. " : "")
                 + (position == "edge"
                     ? $"The column stands at the slab's edge: u0 = min(2c1 + c2, c2 + 3d) = {u0Here:0.####} m (6.4.5(3)) and the basic control perimeter u1 = c2 + 2c1 + 2πd = {u1Here:0.####} m (6.4.2(4), Figure 6.15), against the interior column's u1 = {u1full:0.####} m, c1 = {c1Here:0.###} m across the edge and c2 = {c2Here:0.###} m along it. "
@@ -1733,10 +1762,24 @@ public sealed class DesignRun
             notes.Add($"Punching (6.4) is not checked at {uncovered.Count} {(uncovered.Count == 1 ? "column" : "columns")} the edge or corner control perimeter of 6.4.2(4) (Figure 6.15) does not reach: {string.Join("; ", uncovered.Distinct().Select(x => $"{x.Name} ({x.Why})"))}.");
         if (openings.Count > 0)
             notes.Add($"Punching (6.4) is not checked at {openings.Count} {(openings.Count == 1 ? "column" : "columns")} ({string.Join(", ", openings.Distinct())}): an opening in the slab comes within 2d of it, so its control perimeter is shortened (6.4.2(1), Figure 6.19), which this check does not work out.");
+        if (shortHeads.Count > 0)
+            notes.Add($"Punching (6.4) is not checked at {shortHeads.Count} {(shortHeads.Count == 1 ? "column" : "columns")} ({string.Join(", ", shortHeads.Distinct())}): the solid head ends within 2d of it, so the control perimeter runs into the thinner floor (6.4.2(8)-(11)), which this check does not work out.");
         if (otherSections.Count > 0)
             notes.Add($"Punching (6.4) is not checked at {otherSections.Count} {(otherSections.Count == 1 ? "column" : "columns")} whose section is neither a rectangle nor a circle ({string.Join(", ", otherSections.Values.Select(x => $"{x.Name} ({x.Kind})").Distinct())}): the loaded area's perimeter u0 and the control perimeter u1 at 2d (6.4.2(1)) are worked out for those two sections only.");
         if (onBeams.Count > 0)
             notes.Add($"Punching (6.4) is not checked at {onBeams.Count} {(onBeams.Count == 1 ? "column" : "columns")} ({string.Join(", ", onBeams.Distinct())}): beams frame into the column, so the slab is not a flat slab there (EN 1992-1-1 6.4 is for slabs on columns); the beams carry its load to the column and are checked for it.");
+    }
+
+    /// <summary>
+    /// The top bars at a column in a solid head: the floor's sets over the topping (<paramref name="over"/>) and the head's own,
+    /// which lie <paramref name="topping"/> deeper than the floor's top face. The areas add; the deeper bars set d, on the safe side.
+    /// </summary>
+    static ProvidedSlabSteel.Outcome Together(ProvidedSlabSteel.Outcome over, ProvidedSlabSteel.Outcome head, double topping)
+    {
+        static double? Sum(double? a, double? b) => a is null ? b : b is null ? a : a + b;
+        static double? Deeper(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
+        return new(Sum(over.X, head.X), Sum(over.Y, head.Y), Deeper(over.DepthX, head.DepthX + topping), Deeper(over.DepthY, head.DepthY + topping),
+            [.. over.Skew, .. head.Skew], [.. over.Missed, .. head.Missed]);
     }
 
     /// <summary>

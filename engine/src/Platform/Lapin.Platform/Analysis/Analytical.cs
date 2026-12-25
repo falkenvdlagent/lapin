@@ -78,6 +78,11 @@ public sealed record AnalyticalShell(
     /// </summary>
     public bool Unsaid { get; init; }
     /// <summary>
+    /// The floor a solid head is part of (<see cref="AnalyticalModel.ToppingThickness"/>), null for any other surface. The head
+    /// is then as thick as itself and the floor's topping together, at the floor's mid-plane.
+    /// </summary>
+    public AnalyticalShell? Floor { get; init; }
+    /// <summary>
     /// A slab built as ribs under a flange (a joist-and-block floor): the numbers its rib checks need (EN 1992-1-1 5.3.1(6)), which the
     /// owner's own design values on the slab win over one at a time. The slab's weight and stiffness are still its solid core's.
     /// </summary>
