@@ -64,8 +64,10 @@ export function checksOf(state: AskedChecks, id: string): { data: ElementChecksD
 export interface WallForceDto { value: number; combination?: string; combinationName?: string }
 export interface WallDto {
   id: string; sourceId: string; name: string; direction: 'X' | 'Y' | '–' | string; length: number; thickness: number; height: number;
-  utilisation: number | null; governing?: GoverningDto | null;
-  N: WallForceDto; V: WallForceDto; M: WallForceDto; mOut?: number; NRd: number; NRdMiddle?: number; VRd: number; MRd: number;
+  utilisation: number | null;
+  /** False, with an empty `governing` and a utilisation of 0, for a wall no check was done on. */
+  done?: boolean; governing?: GoverningDto | Record<string, never> | null;
+  N: WallForceDto; V: WallForceDto; M: WallForceDto; mOut?: number; NRd: number | null; NRdMiddle?: number | null; VRd: number | null; MRd: number | null;
   utilisations?: Record<string, number>;
 }
 export interface WallSumDto { walls: number; V: number; VRd: number; area: number }
@@ -284,12 +286,15 @@ const combo = (f: WallForceDto | undefined): string => f?.combinationName || f?.
 
 /** A storey's walls as the table writes them (kN, kN·m, m), the worst first. */
 export function wallRows(storey: WallStoreyDto): WallRow[] {
-  return [...storey.walls].sort((a, b) => (b.utilisation ?? -1) - (a.utilisation ?? -1) || a.name.localeCompare(b.name)).map((w) => ({
-    id: w.id, sourceId: w.sourceId, name: w.name, direction: w.direction, length: num(w.length, 2), thickness: num(w.thickness, 2),
-    N: num(w.N?.value), V: num(w.V?.value), M: num(w.M?.value), nTitle: combo(w.N), vTitle: combo(w.V), mTitle: combo(w.M),
-    NRd: num(w.NRd), VRd: num(w.VRd), MRd: num(w.MRd), utilisation: w.utilisation ?? null,
-    governing: w.governing ? `${w.governing.name}${w.governing.clause ? ` (${w.governing.clause})` : ''}` : '',
-  }));
+  return [...storey.walls].sort((a, b) => (b.utilisation ?? -1) - (a.utilisation ?? -1) || a.name.localeCompare(b.name)).map((w) => {
+    const governing = w.governing?.name ? w.governing : null;
+    return {
+      id: w.id, sourceId: w.sourceId, name: w.name, direction: w.direction, length: num(w.length, 2), thickness: num(w.thickness, 2),
+      N: num(w.N?.value), V: num(w.V?.value), M: num(w.M?.value), nTitle: combo(w.N), vTitle: combo(w.V), mTitle: combo(w.M),
+      NRd: num(w.NRd), VRd: num(w.VRd), MRd: num(w.MRd), utilisation: governing ? w.utilisation ?? null : null,
+      governing: governing ? `${governing.name}${governing.clause ? ` (${governing.clause})` : ''}` : '–',
+    };
+  });
 }
 
 /** The sums per direction of a storey: ΣV against ΣVRd, only the directions that have walls. */

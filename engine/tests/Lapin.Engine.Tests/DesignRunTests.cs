@@ -2066,6 +2066,30 @@ public class DesignRunTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.All(checks["walls"]!.AsArray(), w => Assert.True((double)w!["utilisation"]! is > 0 and < 1, w.ToJsonString()));
     }
 
+    // The walls' table and an element's checks list a wall only when the table checks its kind (masonry, or a module's). The bug:
+    // a concrete wall was listed under „Masonry walls” with no check („undefined”), and a second time in its own checks.
+    [Fact]
+    public void A_concrete_wall_is_checked_as_a_shell_and_is_not_in_the_walls_table()
+    {
+        var (f, _) = ShellAnalysisTests.FloorOnWalls(shells: "both", yWallMaterial: "Concrete C30/37");
+        var walls = f.Model.OfClass(IfcClass.Wall).Select(w => w.Id).ToList();
+        var checks = Q(f, "checks");
+        var concrete = checks["surfaces"]!.AsArray().Select(x => (string)x!["sourceId"]!).Where(walls.Contains).Order().ToList();
+        var brick = walls.Except(concrete).Order().ToList();
+        Assert.Equal(2, concrete.Count);
+        Assert.Equal(2, brick.Count);
+
+        var storey = Q(f, "walls")["storeys"]!.AsArray().Single()!;
+        Assert.Equal(brick, storey["walls"]!.AsArray().Select(x => (string)x!["sourceId"]!).Order());
+        Assert.Equal(2, (int)storey["sums"]!["X"]!["walls"]!);
+        Assert.Equal(0, (int)storey["sums"]!["Y"]!["walls"]!);
+
+        var ofConcrete = Q(f, "check", new JsonObject { ["id"] = concrete[0] });
+        Assert.Single(ofConcrete["surfaces"]!.AsArray());
+        Assert.Empty(ofConcrete["walls"]!.AsArray());
+        Assert.Single(Q(f, "check", new JsonObject { ["id"] = brick[0] })["walls"]!.AsArray());
+    }
+
     [Fact]
     public void The_guides_house_is_checked_quickly()
     {

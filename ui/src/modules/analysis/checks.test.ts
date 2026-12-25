@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   barReinforcementText, checksOf, filterRows, footingReinforcementText, formatArea, formatLength, lengthAxisText, lengthSource, lengthsTitle, formatUtilisation, groupBySource, ownDesign, parseDesignValue, parseRibValue, practicesFor, practiceScopeLines, practiceText, practiceVerdict, PROJECT_FIELDS, projectText, projectValue, standardsFor, standardsLine, storeysOf, summary,
   surfaceRows, utilisationBySource, utilisationColour, valuesText, wallRows, wallSums,
-  type CheckedDto, type ChecksDto, type SurfaceCheckedDto, type WallStoreyDto,
+  type CheckedDto, type ChecksDto, type SurfaceCheckedDto, type WallDto, type WallStoreyDto,
 } from './checks';
 
 const gov = (u: number, name = 'Bending', clause = 'EN 1993-1-1 6.2.5') => ({ key: 'b', name, clause, combination: 'c1', combinationName: 'ULS 1', utilisation: u });
@@ -135,6 +135,17 @@ describe('the masonry walls\' table', () => {
   });
   it('sums only the directions that have walls', () => {
     expect(wallSums(storey)).toEqual([{ direction: 'X', walls: 1, V: '12.3', VRd: '80.3', area: '0.75' }]);
+  });
+  // The bug: the table wrote „undefined” as the governing check of a wall no check was done on. The row is analysis.walls'
+  // own for a light earth wall, which has no strength.
+  it('writes a dash, and no utilisation, for a wall no check was done on', () => {
+    const unchecked: WallDto = {
+      id: '1XqazF5XP0IOL89uRY1wZp:0', sourceId: '1XqazF5XP0IOL89uRY1wZp', name: 'Light earth 250', direction: 'Y', length: 4, thickness: 0.25, height: 2.9, utilisation: 0, done: false, governing: {},
+      N: { value: 25.147, combination: 'uls/2lOXYu46X7HPomi5NA47ks', combinationName: '1.35 G1 + 1.5 Q-A' }, V: { value: 0, combination: 'uls/2lOXYu46X7HPomi5NA47ks', combinationName: '1.35 G1 + 1.5 Q-A' },
+      M: { value: 0, combination: 'uls/permanent', combinationName: '1.35 G1' }, mOut: 0.0067, NRd: null, NRdMiddle: null, VRd: null, MRd: null, utilisations: {},
+    };
+    const [row] = wallRows({ ...storey, walls: [unchecked] });
+    expect(row).toMatchObject({ governing: '–', utilisation: null, N: '25.1', NRd: '–' });
   });
 });
 

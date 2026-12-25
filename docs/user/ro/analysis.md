@@ -124,7 +124,7 @@ După o rulare, secțiunea **Verificări** a dialogului **Rezultatele analizei**
 
 ![Fundațiile în secțiunea Verificări](shots/analysis-footings.webp)
 
-**Tabelul pereților de zidărie.** Pe fiecare etaj, fiecare perete cu direcția (X sau Y), lungimea, grosimea, eforturile **N**, **V** și **M** (ține cursorul pe o valoare pentru combinația din care vine), rezistențele **NRd**, **VRd** și **MRd**, gradul de utilizare și verificarea determinantă. Dedesubt, pe fiecare direcție, **ΣV** față de **ΣVRd**: sistemul de pereți al etajului luat în ansamblu.
+**Tabelul pereților de zidărie.** Pe fiecare etaj, fiecare perete cu direcția (X sau Y), lungimea, grosimea, eforturile **N**, **V** și **M** (ține cursorul pe o valoare pentru combinația din care vine), rezistențele **NRd**, **VRd** și **MRd**, gradul de utilizare și verificarea determinantă. Dedesubt, pe fiecare direcție, **ΣV** față de **ΣVRd**: sistemul de pereți al etajului luat în ansamblu. Pereții de beton nu sunt în acest tabel: armătura lor apare cu a plăcilor, la **Plăci și pereți**. Un perete pe care nu s-a făcut nicio verificare are o liniuță la gradul de utilizare și la verificarea determinantă.
 
 ![Pereții de zidărie ai unui etaj](shots/analysis-walls.webp)
 
