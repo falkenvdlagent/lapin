@@ -123,6 +123,31 @@ public class DesignRunSolidHeadTests
         Assert.Equal(Topping * (Length - Column) * (Width - Column) + Head * 16, volume, 2);
     }
 
+    [Theory]
+    [InlineData("wall")]
+    [InlineData("beam")]
+    public void A_head_drawn_up_to_the_face_of_a_wall_or_a_beam_runs_to_its_axis(string support)
+    {
+        // P5's head ends at y = 6; a 200 mm wall or beam under the floor has its face there and its axis 0.1 m beyond, as
+        // beside the stair of #120's reference house.
+        var floor = Waffle();
+        JsonObject Concrete200() => new() { ["material"] = AnalysisRunTests.Concrete, ["thickness"] = 0.2, ["core"] = true };
+        string Id(string command, JsonObject args) => (string)floor.F.Run(command, args)!["id"]!;
+        if (support == "wall")
+            floor.F.Wall(5, 6.1, 7, 6.1, Id("architecture.createWallType", new JsonObject { ["name"] = "Wall 200", ["layers"] = new JsonArray(Concrete200()) }));
+        else
+        {
+            var type = Id("structure.createBeamType", new JsonObject { ["name"] = "Stair 20x25", ["section"] = new JsonObject { ["kind"] = "rectangle", ["width"] = 0.2, ["depth"] = Head }, ["material"] = AnalysisRunTests.Concrete });
+            floor.F.Run("structure.addBeam", new JsonObject { ["storeyId"] = floor.F.Storey, ["x1"] = 5, ["y1"] = 6.1, ["x2"] = 7, ["y2"] = 6.1, ["typeId"] = type, ["topOffset"] = -Topping });
+        }
+        var contours = floor.F.Session.Query("analysis.contours", new JsonObject { ["case"] = LoadCaseTests.IdOf(floor.F, "Q-A"), ["quantity"] = "w" })!;
+        var at = contours["surfaces"]!.AsArray().Single(s => (string?)s!["sourceId"] == floor.Heads["P5"])!["positions"]!.AsArray();
+        var side = Enumerable.Range(0, at.Count / 3).Where(i => Math.Abs((double)at[3 * i + 1]! - 6.1) < 1e-3).Select(i => (double)at[3 * i]!).ToList();
+        // The head's whole 2 m side stands on the support's axis.
+        Assert.NotEmpty(side);
+        Assert.Equal(2.0, side.Max() - side.Min(), 3);
+    }
+
     [Fact]
     public void A_column_at_the_floors_edge_is_checked_once_in_its_head_as_an_edge_column()
     {
