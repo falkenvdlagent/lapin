@@ -97,6 +97,9 @@ export function AxisDrag3D({ camera, canvas, scene }: { camera: React.RefObject<
     const onMove = (e: PointerEvent) => {
       hold(e.ctrlKey || e.metaKey);
       if (single ? e.buttons !== 0 : !grab.current) return;
+      // Over the tool's own bar the pointer is on its way to a button, not measuring: following it would change the distance
+      // and put the value box over the button.
+      if (single && (e.target as Element | null)?.closest?.('.axis-drag-chip')) return;
       follow(e);
       // The view's own hover (the face under the cursor) waits: the face picked stays lit.
       if (inside(e)) e.stopPropagation();

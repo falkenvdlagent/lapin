@@ -7,8 +7,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { commands } from '../app/commands';
-import { ARCHICAD, chordOf, isSequence, normalizeBinding, presetBindings, PRESETS, type PresetId } from '../app/shortcuts';
+import { cliNames, commands } from '../app/commands';
+import { ARCHICAD, chordOf, isSequence, matchSequence, normalizeBinding, presetBindings, PRESETS, resolveKeymap, type PresetId } from '../app/shortcuts';
 import { COMMANDS } from '../viewport/cad/session';
 
 describe('the keyboard shortcuts', () => {
@@ -29,6 +29,14 @@ describe('the keyboard shortcuts', () => {
     it(`no letters are another command's command-line alias (${preset})`, () => {
       const clash = [...sequences].flatMap(([b, ids]) => ids.filter((id) => cli.some((n) => n.name === b && n.command !== same.get(id))).map((id) => `${b}: ${id} vs ${cli.find((n) => n.name === b)!.command}`));
       expect(clash).toEqual([]);
+    });
+  }
+
+  // MA is typed with no Enter (decisions 2920-2922): no command-line name of any module may make it wait, as MARQUEE's did
+  // (the guide scene match-properties). ArchiCAD-like binds Match properties to Ctrl+Alt+C instead.
+  for (const preset of ['classic', 'revit', 'sketchup'] as const) {
+    it(`MA starts Match properties at once (${preset})`, () => {
+      expect(matchSequence('MA', resolveKeymap(cmds, presetBindings(cmds, preset), cliNames()))).toEqual({ kind: 'fire', id: 'modify.match' });
     });
   }
 

@@ -67,7 +67,7 @@ Les couleurs sont dessinées sous les murs, le mobilier et les battements des po
 - Relancez-le sur une pièce pour refaire ses chaînes, par exemple après avoir ajouté une porte. Les anciennes chaînes sont remplacées, pas doublées.
 - Les côtés très courts, de moins de 30 cm, sont laissés de côté. Toute chaîne se modifie ou se supprime comme une chaîne dessinée à la main.
 
-![Deux pièces cotées à l’intérieur : la chaîne de chaque côté, avec la porte et les fenêtres](shots/room-dimensions.webp)
+![Deux pièces cotées à l’intérieur : chaque longueur indiquée une fois, avec la porte et les fenêtres sur les chaînes](shots/room-dimensions.webp)
 
 ## Finitions des pièces
 

@@ -89,7 +89,7 @@ Et billede er gennemsigtigt (dets **Uigennemsigtighed**, 0,5 som standard, i det
 
 ### Tegning i 3D-visningen
 
-**Linje**, **Polylinje**, **Rektangel**, **Cirkel**, **Bue** og redigeringerne fra Tegning virker også i 3D-visningen, med kommandolinjen nederst. Mens en kommando kører, siger mærket øverst, hvor du tegner: i den aktive etages kote eller på det valgte referenceplan. **Vælg en flade** i mærket og så et klik på en flade i modellen laver et referenceplan på fladen og tegner på det. Punkter fanges som i en plan: til planens snitlinjer (væggenes hjørner og flader) og til det, der er tegnet på samme plan, med ortho og sporingslinjerne. Det, du tegner, er det samme tegneelement som et tegnet på planen og ses også der.
+**Linje**, **Polylinje**, **Rektangel**, **Cirkel**, **Bue** og redigeringerne fra Tegning virker også i 3D-visningen, med kommandolinjen nederst. Når [Direkte indtastning](commands.md#direkte-indtastning) er slået til, som den er i 3D-visningen, indtil du slår den fra, tegner **Linje**, **Rektangel**, **Cirkel** og **Forskyd** i stedet på SketchUps måde. Mens en kommando kører, siger mærket nederst, hvor du tegner: i den aktive etages kote eller på det valgte referenceplan. **Vælg en flade** i mærket og så et klik på en flade i modellen laver et referenceplan på fladen og tegner på det. Punkter fanges som i en plan: til planens snitlinjer (væggenes hjørner og flader) og til det, der er tegnet på samme plan, med ortho og sporingslinjerne. Det, du tegner, er det samme tegneelement som et tegnet på planen og ses også der.
 
 ![Tegning i 3D-visningen: mærket siger planet, linjen følger musen i etagens kote](shots/draft-3d.webp)
 

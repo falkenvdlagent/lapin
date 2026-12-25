@@ -152,7 +152,7 @@ Un perete drept îmbinat cu unul curb își măsoară lungimea până la fețele
 
 ![Cotele temporare ale unui perete: de-a curmezișul la pereții de o parte și de alta, în lung la peretele spre care merge capătul](shots/wall-temp-dimensions.webp)
 
-![Lungimea unui perete despărțitor pe fiecare față de la peretele de care e îmbinat, și distanța lui de la colțul interior](shots/wall-temp-length.webp)
+![Lungimea unui perete despărțitor de la peretele de care e îmbinat, scrisă o singură dată fiindcă ambele fețe au aceeași valoare, și distanța lui de la colțul interior](shots/wall-temp-length.webp)
 
 #### Cote temporare unghiulare
 

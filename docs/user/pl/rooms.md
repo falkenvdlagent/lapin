@@ -67,7 +67,7 @@ Kolory rysowane są pod ścianami, meblami i łukami otwierania drzwi, więc rzu
 - Uruchom polecenie ponownie na pomieszczeniu, aby utworzyć jego łańcuchy od nowa, na przykład po dodaniu drzwi. Stare łańcuchy są zastępowane, nie podwajane.
 - Bardzo krótkie boki, poniżej 30 cm, są pomijane. Edytuj lub usuń dowolny łańcuch tak, jak narysowany przez siebie.
 
-![Dwa pomieszczenia zwymiarowane od wewnątrz: łańcuch każdego boku z drzwiami i oknami na nim](shots/room-dimensions.webp)
+![Dwa pomieszczenia zwymiarowane od wewnątrz: każda długość podana raz, z drzwiami i oknami na łańcuchach](shots/room-dimensions.webp)
 
 ## Wykończenia pomieszczeń
 

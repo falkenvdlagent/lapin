@@ -372,7 +372,8 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--rule-str
 .viewport { position: absolute; inset: 0; }
 .viewport.picking { cursor: crosshair; }
 /* The selection's grips over the 3D scene: only the grips themselves take the pointer, the rest goes on to the scene. */
-.grip-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
+/* Not selectable: a text selection under a grip makes the browser drag it natively, which cancels the grip's drag. */
+.grip-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; user-select: none; }
 .grip-overlay .plan-grip, .grip-overlay .plan-grip-hit, .grip-overlay .grip3d { pointer-events: all; }
 
 /* HUD over the view (Atrium) */
@@ -1566,6 +1567,9 @@ input.invalid { outline: 1px solid var(--err); }
 /* The lights drawn now (docs/plan-render.md, S2): a small count in the 3D view's lower right corner. */
 .lights-budget { display: flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 10px; background: var(--hud); border: 1px solid var(--line, transparent); color: var(--ink); font-size: 11px; backdrop-filter: blur(4px); pointer-events: auto; }
 .mode-chip { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px 5px 12px; background: var(--hud); border: 1px solid var(--accent); border-radius: 999px; color: var(--ink); font: inherit; font-weight: 600; backdrop-filter: blur(4px); white-space: nowrap; }
+/* A chip wider than its view narrows its hint, so its buttons (the close cross last) stay on the screen. */
+.view3d-modes .mode-chip { min-width: 0; }
+.view3d-modes .mode-chip .mode-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 button.mode-chip { cursor: pointer; }
 button.mode-chip:hover { color: var(--accent); }
 .mode-chip > span:first-child { color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; font-size: 11px; }
@@ -2131,7 +2135,7 @@ button.mode-chip:hover { color: var(--accent); }
 .gantt-row-drop { fill: var(--accent-wash); opacity: 0.9; }
 .gantt-td.c-elements { text-align: right; padding-inline-end: 6px; font-variant-numeric: tabular-nums; }
 .gantt-facts .link { font-size: 12px; }
-.sel-card.task-drag { left: 12px; right: auto; bottom: 120px; width: auto; max-width: 300px; }
+.sel-card.task-drag { width: auto; max-width: 300px; }
 .task-drag-handle { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px dashed var(--accent); border-radius: 3px; cursor: grab; user-select: none; font-size: 12px; }
 .task-drag-handle:active { cursor: grabbing; }
 .task-links dd.rule-wide { grid-column: 1 / -1; display: grid; gap: 4px; padding: 6px 8px; }
@@ -2209,7 +2213,7 @@ dl.fields label.check input { width: auto; margin: 0; }
 .sim-settings { position: absolute; right: 10px; top: 44px; max-height: calc(100% - 52px); overflow-y: auto; z-index: 20; display: grid; gap: 6px; width: 270px; padding: 8px 10px; background: var(--panel); border: 1px solid var(--rule-strong); border-radius: 3px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14); }
 .sim-colour { display: flex; align-items: center; gap: 8px; }
 .sim-colour input[type='color'] { width: 28px; height: 20px; padding: 0; border: 1px solid var(--rule-strong); background: none; }
-.sel-card.analysis-card { left: 12px; right: auto; bottom: 12px; width: 280px; gap: 6px; }
+.sel-card.analysis-card { width: 280px; gap: 6px; }
 .sel-card.analysis-card .quantities { flex-wrap: wrap; gap: 4px; }
 .sel-card.analysis-card input[type=range] { flex: 1; min-width: 0; }
 .sel-card.analysis-card .contour-bands { display: flex; flex-direction: column; gap: 1px; }
@@ -2223,7 +2227,7 @@ dl.fields label.check input { width: auto; margin: 0; }
 .analysis-overlay .analysis-reaction { stroke: #d9480f; stroke-width: 2.2; fill: none; }
 .analysis-overlay text { font: 600 11px/1 system-ui, sans-serif; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
 .analysis-overlay text.analysis-unit { fill: var(--ink-muted); font-weight: 500; }
-.sel-card.sim-card { left: 12px; right: auto; bottom: 12px; width: auto; max-width: 340px; gap: 4px; }
+.sel-card.sim-card { width: auto; max-width: 340px; gap: 4px; }
 .sel-card.sim-card .sim-legend { flex-direction: column; align-items: flex-start; }
 .gantt-head-time.scrub { cursor: ew-resize; }
 .gantt-sim-day { fill: rgba(232, 163, 61, 0.28); stroke: #e8a33d; stroke-width: 1; pointer-events: none; }
@@ -3483,7 +3487,7 @@ path.part-flex-ghost { fill: none; stroke: var(--accent); stroke-width: 1.6; str
 .graphs-empty .graphs-example-list { left: 50%; transform: translateX(-50%); text-align: start; }
 
 /* The finish painter's panel (forum topic 83): on the left, as the part tree. */
-.sel-card.finish-painter { left: 12px; right: auto; top: 132px; bottom: auto; max-height: calc(100% - 144px); width: 280px; overflow-y: auto; gap: 8px; }
+.sel-card.finish-painter { width: 280px; gap: 8px; }
 .finish-painter .finish-painter-tools { gap: 4px; }
 .finish-painter .finish-painter-tools .icon { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; }
 .finish-painter .finish-painter-tools .icon.on { outline: 1px solid var(--accent, #2a6fdb); background: var(--hover, rgba(0, 0, 0, 0.06)); }
@@ -3593,7 +3597,7 @@ path.part-flex-ghost { fill: none; stroke: var(--accent); stroke-width: 1.6; str
 /* An outline sketched on its own plan (forum topic 97, stage 3): whose sketch it is, Finish and Cancel. */
 .outline-sketch-bar { display: inline-flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px; background: var(--hud); border: 1px solid var(--accent); border-radius: 6px; font-size: 12px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1); white-space: nowrap; }
 .outline-sketch-title { font-weight: 600; }
-/* The bar over every sketch board (audit S11, docs/plan-sketch-canvas.md): flat at the top of its view, over the 3D view at the bottom. */
+/* The bar over every sketch board (audit S11, docs/plan-sketch-canvas.md): at the top of its view, docked with the other banners. */
 .sketch-bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 8px; max-width: calc(100% - 360px); padding: 4px 8px; background: var(--hud); border: 1px solid var(--accent); border-radius: 8px; font-size: 12px; backdrop-filter: blur(4px); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1); }
 /* A board's fields beside its drawing (audit S11 stage 2: a symbol's, a title block's). */
 .board-panel { position: absolute; top: 104px; right: 12px; z-index: 6; width: 260px; max-height: calc(100% - 124px); overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; background: var(--hud); border: 1px solid var(--line, #d0d4da); border-radius: 8px; font-size: 12px; backdrop-filter: blur(4px); }
@@ -3604,8 +3608,7 @@ path.part-flex-ghost { fill: none; stroke: var(--accent); stroke-width: 1.6; str
 .board-fields .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; padding: 1px 6px; border-radius: 10px; }
 .board-panel .tb-preview { min-height: 80px; max-height: 180px; overflow: hidden; display: flex; justify-content: center; }
 .board-panel .tb-preview svg { max-width: 100%; max-height: 176px; width: auto; height: auto; }
-.sketch-bar.in3d { top: auto; bottom: 64px; max-width: calc(100% - 120px); }
-.sketch-bar.in3d[data-sketch-bar=part] { left: 0; right: 0; top: 38px; bottom: auto; transform: none; width: auto; max-width: none; justify-content: flex-start; border-width: 0 0 1px; border-color: var(--rule); border-radius: 0; box-shadow: none; background: var(--panel, var(--hud)); padding: 6px 10px; }
+.sketch-bar.in3d { max-width: calc(100% - 120px); }
 .sketch-bar-title { font-weight: 600; white-space: nowrap; }
 .sketch-bar .sketch-chip.inline { position: static; transform: none; padding: 3px 10px; box-shadow: none; }
 .sketch-bar-group { display: inline-flex; align-items: center; gap: 1px; padding-inline-start: 8px; border-inline-start: 1px solid var(--rule); }
@@ -4314,7 +4317,7 @@ body.panel-dragging, body.panel-dragging * { cursor: grabbing !important; user-s
 .scan-verdict-ok { color: var(--ok); }
 .scan-verdict-check { color: #c47a00; font-weight: 600; }
 .scan-verdict-none { color: var(--ink-muted); }
-.sel-card.scan-card { right: auto; left: 12px; width: 220px; }
+.sel-card.scan-card { width: 220px; }
 .sel-card.scan-card p { margin: 0; }
 .sel-card.scan-card .scan-bands { display: flex; flex-direction: column; gap: 1px; }
 .sel-card.scan-card .scan-band { gap: 6px; line-height: 1.1; }
@@ -4908,7 +4911,7 @@ html[data-ui-zoom] .dialog { zoom: var(--ui-zoom); max-width: calc((100vw - 32px
    plan); bottom: bl, bc and br grow upward from the bottom edge, above the command line (--cad-line-h, published by the line itself).
    The views stay left-to-right in a right-to-left interface (decision 3862), so the docks use the physical sides. */
 .odocks { position: absolute; inset: 0; z-index: var(--z-hud); pointer-events: none; display: flex; flex-direction: column; box-sizing: border-box;
-  padding: 10px 12px calc(var(--cad-line-h, 0px) + 12px) 10px; container-type: inline-size; direction: ltr; }
+  padding: 10px 12px calc(var(--cad-line-h, 0px) + 12px) 10px; container-type: size; direction: ltr; }
 .odock-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "tl tb tb" "tl tc tr"; align-items: start; column-gap: 10px; }
 .odock-bottom { margin-top: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; column-gap: 10px; }
 .odock { display: flex; gap: 8px; min-width: 0; }
@@ -4927,19 +4930,23 @@ html[data-ui-zoom] .dialog { zoom: var(--ui-zoom); max-width: calc((100vw - 32px
 .odock-slot > * { position: relative; inset: auto; transform: none; z-index: auto; max-width: 100%; pointer-events: auto; }
 .odock-slot > :is(.hud-card, .hud-hint, .view3d-modes, .daylight-legend) { pointer-events: none; }
 .odock-slot > .view-toolbar { max-width: 100%; }
+/* A tall card at the bottom left (the finish painter, analysis results) keeps under the top stacks and scrolls. */
+.odock-bl .sel-card { box-sizing: border-box; max-height: calc(100cqh - var(--dock-top-h, 0px) - 8px); overflow-y: auto; }
 /* A stack that would pass 40 % of the view's height gives up what is marked low (the lights' readout, the performance card). */
 .odock-slot[data-when-squeezed] { display: none; }
 [data-squeezed] .odock-slot[data-low] { display: none; }
 [data-squeezed] .odock-slot[data-when-squeezed] { display: block; }
 /* The bottom edge of a narrow view: the three stacks wrap instead of covering the middle; the top banners go under the corners. */
 @container (max-width: 1000px) {
-  .odock-bottom { display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: flex-end; row-gap: 8px; }
+  /* wrap-reverse swaps the cross axis: flex-start is the bottom, where a short stack stands beside a tall card. */
+  .odock-bottom { display: flex; flex-wrap: wrap-reverse; justify-content: space-between; align-items: flex-start; row-gap: 8px; }
   .odock-bc { order: -1; margin-inline: auto; }
 }
-/* Medium: the toolbar right of the card with the cube and the key plan under it (where they stood), the banners under all, full width. */
+/* Medium: the toolbar right of the card, the banners under it, then the cube and the key plan. A banner under the key plan lay mid-view,
+   over the drawing, took its clicks and left a sketch board's Finish sketch under the board's side panel. */
 @container (max-width: 900px) {
-  .odock-top { grid-template-columns: minmax(0, auto) minmax(0, 1fr); grid-template-areas: "tl tb" "tl tr" "tc tc"; }
-  .odock-tc { margin-top: 8px; }
+  .odock-top { grid-template-columns: minmax(0, auto) minmax(0, 1fr); grid-template-areas: "tl tb" "tl tc" "tl tr"; }
+  .odock-tc { margin-bottom: 8px; }
   .odock-tr { justify-self: end; }
   .odock-tl { flex-wrap: wrap; }
 }

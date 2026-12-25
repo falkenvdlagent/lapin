@@ -67,7 +67,7 @@ Farverne tegnes under væggene, møblerne og dørslagene, så planen forbliver l
 - Kør det igen på et rum for at lave dets kæder på ny, for eksempel efter at have tilføjet en dør. De gamle kæder erstattes, de fordobles ikke.
 - Meget korte sider under 30 cm udelades. Enhver kæde redigeres eller slettes som en, du har tegnet selv.
 
-![To rum målt indvendigt: hver sides kæde med døren og vinduerne](shots/room-dimensions.webp)
+![To rum målt indvendigt: hvert mål angivet én gang, med døren og vinduerne på kæderne](shots/room-dimensions.webp)
 
 ## Rumoverflader
 

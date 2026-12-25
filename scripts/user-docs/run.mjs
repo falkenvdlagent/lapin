@@ -226,7 +226,8 @@ async function takePictures() {
           setInterval(() => {
             const box = document.querySelector('.ask-box');
             const input = box?.querySelector('input[type=text], input:not([type])');
-            if (input && /\.[A-Za-z0-9]{2,6}$/.test(input.value)) box.querySelector('.btn.primary')?.click();
+            // An extension has a letter: an elevation typed in the box ("+2.00") is not a file name, and was answered before the scene could type.
+            if (input && /\.(?=\d*[A-Za-z])[A-Za-z0-9]{2,6}$/.test(input.value)) box.querySelector('.btn.primary')?.click();
           }, 150);
         }, process.env.LAPIN_DIALOG_FRAME === '1');
         // Reports a scene might open never leave the machine.

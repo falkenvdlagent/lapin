@@ -118,8 +118,10 @@ export function Marks({ items, live }: { items: Shown[]; live: boolean }) {
     window.addEventListener('pointerup', up);
     e.stopPropagation();
   };
+  // A dot with its own right-click menu keeps the right button: its release would open the plan's menu over it.
+  const keepMenu = (d: Shown, e: ReactPointerEvent<SVGGElement>) => { if (e.button === 2 && d.onMenu) e.stopPropagation(); };
   // A drag ends in a click on the dot: not a cycle.
-  const click = (f?: () => void) => () => { if (dragged.current) { dragged.current = false; return; } f?.(); };
+  const click =(f?: () => void) => () => { if (dragged.current) { dragged.current = false; return; } f?.(); };
   const shown = usePrefs((p) => p.tempDimsOn);
   const arrow = usePrefs((p) => p.objectCursor) === 'arrow';
   const hit = live ? { 'data-overlay-hit': true, style: { pointerEvents: 'all' as const, cursor: arrow ? 'default' : 'pointer' } } : {};
@@ -164,13 +166,13 @@ export function Marks({ items, live }: { items: Shown[]; live: boolean }) {
           <g key={d.key} className={`temp-dim row${d.row}${still?.has(d.key) ? ' still' : ''}`} data-dim={d.key} data-still={still ? String(still.has(d.key)) : undefined} {...Object.fromEntries(Object.entries(d.data).map(([k, v]) => [`data-${k}`, v]))} data-value={d.value.toFixed(4)}>
             <path className="temp-dim-line" d={`${witness(d.a)}${witness(d.b)}M${pts.map((p) => `${p.x} ${p.y}`).join('L')}${tick(d.a, A)}${tick(d.b, B)}`} />
             {live && (d.cycleRef || d.dragRef) && (
-              <g {...hit} data-end="ref" onClick={click(d.cycleRef)} onPointerDown={d.dragRef ? (e) => startDrag(d, e) : undefined} onContextMenu={d.onMenu ? (e) => { e.preventDefault(); d.onMenu!({ x: e.clientX, y: e.clientY }); } : undefined}>
+              <g {...hit} data-end="ref" onClick={click(d.cycleRef)} onPointerDown={(e) => { keepMenu(d, e); startDrag(d, e); }} onContextMenu={d.onMenu ? (e) => { e.preventDefault(); d.onMenu!({ x: e.clientX, y: e.clientY }); } : undefined}>
                 <circle cx={A.x} cy={A.y} r={8} className="temp-dim-hit" /><circle cx={A.x} cy={A.y} r={3} className="temp-dim-end" />
                 <title>{d.refTitle}</title>
               </g>
             )}
             {live && d.cycleOwn && (
-              <g {...hit} data-end="own" onClick={d.cycleOwn} onContextMenu={d.onMenu ? (e) => { e.preventDefault(); d.onMenu!({ x: e.clientX, y: e.clientY }); } : undefined}>
+              <g {...hit} data-end="own" onClick={d.cycleOwn} onPointerDown={(e) => keepMenu(d, e)} onContextMenu={d.onMenu ? (e) => { e.preventDefault(); d.onMenu!({ x: e.clientX, y: e.clientY }); } : undefined}>
                 <circle cx={B.x} cy={B.y} r={8} className="temp-dim-hit" /><circle cx={B.x} cy={B.y} r={3} className="temp-dim-end own" />
                 <title>{d.ownTitle ?? t('Click: measure from the opening\'s edge or its centre')}</title>
               </g>

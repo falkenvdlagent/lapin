@@ -67,7 +67,7 @@ As cores são desenhadas sob as paredes, os móveis e os giros das portas, para 
 - Execute de novo em um ambiente para refazer as linhas de cotas dele, por exemplo depois de adicionar uma porta. As linhas antigas são substituídas, não duplicadas.
 - Lados muito curtos, abaixo de 30 cm, ficam de fora. Edite ou exclua qualquer linha de cotas como faria com uma que você desenhou.
 
-![Dois ambientes cotados por dentro: a linha de cotas de cada lado com a porta e as janelas nele](shots/room-dimensions.webp)
+![Dois ambientes cotados por dentro: cada medida indicada uma vez, com a porta e as janelas nas linhas de cotas](shots/room-dimensions.webp)
 
 ## Acabamentos de ambientes
 

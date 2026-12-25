@@ -205,7 +205,7 @@ I en anteckningsbok visar en planlösningscell samma ritning och samma verktyg: 
 - Rum i rad kan dela en enda kedja tvärs över väggarna mellan sig, förd genom ytterväggarna i ändarna, och en längd som anges två gånger (tvärs över en delad vägg, eller på ett rums motsatta sida) utelämnas: **Kedja rum i rad**, **Väggtjocklek i ändarna** och **Inga dubbla kedjor** i måttreglerna (den sista påslagen i nya projekt).
 - Vilka kedjor som skapas, deras ordning, avstånd, mellanrum och stil ställs in i **Annotera → Måttregler…**; se [Yttermått och måttregler](drafting.md#fasadmatt-och-mattregler). Byggnadens utsida har sitt eget verktyg, **Utvändiga mått**.
 
-![Två rum måttsätta invändigt: varje sidas kedja med dörren och fönstren på den](shots/room-dimensions.webp)
+![Två rum måttsätta invändigt: varje längd angiven en gång, med dörren och fönstren på kedjorna](shots/room-dimensions.webp)
 
 ## Rumsytskikt
 
