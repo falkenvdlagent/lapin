@@ -31,6 +31,9 @@ public static class LintelJoins
 {
     const double Eps = 1e-4;
 
+    // Kept: every wall joined to a long wall asks for the long wall's pieces.
+    static readonly RevisionCache<List<LintelPiece>> Neighbours = new();
+
     /// <summary>A lintel piece and what it is cut by.</summary>
     public sealed record Resolved(LintelPiece Piece, List<Solid> CutBy);
 
@@ -47,7 +50,7 @@ public static class LintelJoins
         foreach (var rel in Joins.Of(m, wall.Id))
         {
             if (m.Get(Joins.Other(rel, wall.Id)) is not { Class: IfcClass.Wall } other) continue;
-            var theirs = Walls.LintelPieces(other, m, services);
+            var theirs = Neighbours.OfModel(other, m, t => Walls.LintelPieces(other, t, services));
             if (theirs.Count == 0) continue;
             var (otherFaces, mineFaces) = (CoreFaces(m, other), CoreFaces(m, wall));
             for (var i = 0; i < result.Count; i++)

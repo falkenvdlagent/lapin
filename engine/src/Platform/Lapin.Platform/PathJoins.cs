@@ -161,7 +161,13 @@ public static class Joins
     /// its corner (forum topic 473) is met there by that body, not only along its axis between the ends. Joins where this element
     /// is itself the one stopping are left out (so the reckoning never goes round in a circle).
     /// </summary>
-    public static (double Start, double End) BodyPast(IModelView m, Entity e, IPathElements paths, Func<Entity, JoinWall?>? frameFor = null)
+    public static (double Start, double End) BodyPast(IModelView m, Entity e, IPathElements paths, Func<Entity, JoinWall?>? frameFor = null) =>
+        frameFor == null ? Past.OfModel(e, m, t => PastOf(t, e, paths, null)) : PastOf(m, e, paths, frameFor);
+
+    // Kept: every element stopping in a long wall asks this of it, and it walks all the wall's joins (a facade: two per flat).
+    static readonly RevisionCache<(double Start, double End)> Past = new();
+
+    static (double Start, double End) PastOf(IModelView m, Entity e, IPathElements paths, Func<Entity, JoinWall?>? frameFor)
     {
         var past = new double[2];
         foreach (var r in Of(m, e.Id))
@@ -525,9 +531,10 @@ public static class Joins
         if (PathCurve.Of(e).IsArc || paths.FrameOf(e, m) is not { } fe) return null;
         var at = end == 0 ? Start(e) : End(e);
         var option = DesignOptions.Any(m) ? DesignOptions.OptionOf(edit, e) : null;
-        foreach (var wall in walls.Where(w => w.Id != e.Id && w.Class == e.Class && !PathCurve.Of(w).IsArc && Between(m, w.Id, e.Id) == null
-            && (option == null || DesignOptions.Coexist(m, option, DesignOptions.OptionOf(edit, w)))).OrderBy(w => DistanceTo(w, at)))
+        foreach (var wall in walls.Where(w => w.Id != e.Id && w.Class == e.Class && !PathCurve.Of(w).IsArc).OrderBy(w => DistanceTo(w, at)))
         {
+            // Asked nearest first, not of every wall beforehand: a long wall's joins are many, and reading them is not free.
+            if (Between(m, wall.Id, e.Id) != null || option != null && !DesignOptions.Coexist(m, option, DesignOptions.OptionOf(edit, wall))) continue;
             if (paths.FrameOf(wall, m) is not { } fw || JoinWall.Apart(fw, fe)) continue;
             if (StopTrial(m, paths, wall, e, end) == null) continue;
             Join(edit, paths, wall, e, JoinStyle.Butt, stop: true);
