@@ -668,7 +668,7 @@ describe('the macOS menu bar\'s words (decision 3945)', () => {
 });
 
 describe('the cover design\'s settings (EN 1992-1-1 4.4.1, issue #120)', () => {
-  // Cover from, Execution control and Concrete quality control are selects in the Design values of the project row (ChecksSection.tsx);
+  // Cover from, Execution control, Concrete quality control, Cement and Footings cast on are selects in the Design values of the project row (ChecksSection.tsx);
   // the working life, aggregate and cmin,dur fields come from PROJECT_FIELDS, so a new field is read here as it is added.
   const selects = [
     'Cover from',
@@ -680,6 +680,12 @@ describe('the cover design\'s settings (EN 1992-1-1 4.4.1, issue #120)', () => {
     'Concrete quality control',
     "The concrete's quality control (EN 1992-1-1 Table 4.3N): special quality control of the production takes the structural class one lower",
     'Special control',
+    'Cement',
+    "The cement Spain's cover tables read cmin,dur by, when the cover comes from the design under the es profile (Código Estructural Tables 44.2.1.1 and 44.4, the guide's 4.1.3.a and b). Additions are silica fume over 6 % or fly ash over 20 %. The default reads other cements, which never take less cover",
+    'Default (other cements)', 'Other cements', 'CEM II/B-S or B-P', 'CEM III, CEM IV, CEM II/B-V or A-D, or additions',
+    'Footings cast on',
+    'What the footings are cast on. When the cover comes from the design, prepared ground or the soil itself works their cover out in place of the Footing cover field, with at least the minimum cover of EN 1992-1-1 4.4.1.3(4): 40 mm on prepared ground and 75 mm against the soil recommended, 0 and 70 mm in Spain',
+    'Default (the Footing cover field)', 'The Footing cover field', 'Prepared ground or blinding', 'Directly against the soil',
   ];
   const fields = PROJECT_FIELDS.filter((f) => ['workingLife', 'aggregate', 'coverDurability'].includes(f.key));
 
